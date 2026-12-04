@@ -13,7 +13,7 @@ use crownos_config::schema::input;
 use crownui::kit::{StatusOptions, Tone, icons, status};
 use crownui::prelude::{AnyView, Cx, Runtime, Semantic, bind, vstack};
 
-use crate::controls::{NamedOption, auto_name_choice, keybind, switch};
+use crate::controls::{NamedOption, auto_name_choice, keybind, ranged_slider, switch};
 use crate::layout::{
     glyph, optional, setting_row_content, setting_row_desc, setting_row_icon, settings_card_titled,
     settings_divider, when,
@@ -30,6 +30,11 @@ pub const PAGE: PageDescriptor = PageDescriptor {
     keywords: &["dictation", "microphone", "keyboard", "caps lock", "escape"],
     build,
 };
+
+/// Slider bounds as `(min, max, step)`. The defaults, 200 ms and 65 a second,
+/// sit inside them.
+const REPEAT_DELAY_MS: (f32, f32, f32) = (100.0, 1000.0, 10.0);
+const REPEAT_RATE: (f32, f32, f32) = (5.0, 100.0, 1.0);
 
 fn build(cx: &mut Cx, store: Store) -> AnyView {
     // Everything below the switch configures a feature that is off, so it is
@@ -114,10 +119,24 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
             ),
             settings_card_titled(
                 "Keyboard",
-                setting_row_desc(
-                    "Swap Caps Lock and Escape",
-                    "Makes the Caps Lock key act as Escape and the Escape key act as Caps Lock",
-                    switch(cx, store, input::SwapCapsAndEsc).label("Swap Caps Lock and Escape"),
+                (
+                    setting_row_desc(
+                        "Swap Caps Lock and Escape",
+                        "Makes the Caps Lock key act as Escape and the Escape key act as Caps Lock",
+                        switch(cx, store, input::SwapCapsAndEsc).label("Swap Caps Lock and Escape"),
+                    ),
+                    settings_divider(),
+                    setting_row_desc(
+                        "Repeat delay",
+                        "How long to hold a key before it starts repeating, in milliseconds",
+                        ranged_slider(cx, store, input::KeyboardRepeatDelay, REPEAT_DELAY_MS),
+                    ),
+                    settings_divider(),
+                    setting_row_desc(
+                        "Repeat rate",
+                        "How many times a second a held key repeats",
+                        ranged_slider(cx, store, input::KeyboardRepeatRate, REPEAT_RATE),
+                    ),
                 ),
             ),
         ),

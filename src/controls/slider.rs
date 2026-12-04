@@ -42,6 +42,39 @@ impl Stored for f32 {
     }
 }
 
+impl Stored for u16 {
+    fn widen(self) -> f64 {
+        f64::from(self)
+    }
+
+    fn narrow(shown: f64) -> Self {
+        shown.round().clamp(0.0, f64::from(u16::MAX)) as u16
+    }
+}
+
+/// A slider over `min..=max` in `step`s, bound to a key that stores that
+/// value as it is shown (milliseconds, repeats a second).
+pub fn ranged_slider<K>(
+    cx: &mut Cx,
+    store: Store,
+    key: K,
+    (min, max, step): (f32, f32, f32),
+) -> Element<SliderKind>
+where
+    K: Key,
+    K::Value: Stored,
+    K::Section: Section,
+{
+    let value = bridge(
+        cx,
+        move |runtime| store.get(runtime, key).widen() as f32,
+        move |runtime, shown| {
+            store.set(runtime, key, Stored::narrow(f64::from(shown)));
+        },
+    );
+    sized(slider(value).range(min, max).step(step))
+}
+
 /// A 0–100 slider bound to a key that stores that same 0–100 scale.
 pub fn percent_slider<K>(cx: &mut Cx, store: Store, key: K) -> Element<SliderKind>
 where
