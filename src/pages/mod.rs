@@ -25,7 +25,7 @@ mod performance;
 mod plugins;
 mod power;
 mod privacy;
-mod screenshot;
+mod screen_capture;
 mod setup;
 mod sound;
 mod updates;
@@ -100,7 +100,7 @@ pub static GROUPS: &[PageGroup] = &[
         pages: &[
             keybinds::PAGE,
             android::PAGE,
-            screenshot::PAGE,
+            screen_capture::PAGE,
             default_apps::PAGE,
             gaming::PAGE,
             windows_apps::PAGE,

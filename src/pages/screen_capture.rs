@@ -1,11 +1,11 @@
-//! The Screenshot & Recording page: where captures are saved and how recordings are encoded.
+//! The Screen Capture page: where screenshots and recordings are saved, and how
+//! recordings are encoded.
 
 use std::path::Path;
 
 use crownos_config::Key;
 use crownos_config::schema::screenshot::{
-    Codec, Container, CountdownSeconds, Format, FrameRate, Quality, RecordingDirectory,
-    ScreenshotDirectory,
+    Codec, Container, Format, FrameRate, Quality, RecordingDirectory, ScreenshotDirectory,
 };
 use crownos_config::schema::{
     ImageFormat, RecordingQuality, VideoCodec, VideoContainer, screenshot,
@@ -49,18 +49,11 @@ static QUALITIES: Options<RecordingQuality> = Options::new(&[
     ("Near lossless", RecordingQuality::Lossless),
 ]);
 
-static COUNTDOWNS: Options<u32> = Options::new(&[
-    ("None", 0),
-    ("3 seconds", 3),
-    ("5 seconds", 5),
-    ("10 seconds", 10),
-]);
-
 pub const PAGE: PageDescriptor = PageDescriptor {
-    title: "Screenshot & Recording",
+    title: "Screen Capture",
     slug: "screenshot",
     icon: icons::CAMERA,
-    keywords: &[],
+    keywords: &["screenshot", "recording", "video", "codec"],
     build,
 };
 
@@ -100,11 +93,6 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                     setting_row("Frame rate", choice(cx, store, FrameRate, &FRAME_RATES)),
                     settings_divider(),
                     setting_row("Quality", choice(cx, store, Quality, &QUALITIES)),
-                    settings_divider(),
-                    setting_row(
-                        "Countdown",
-                        choice(cx, store, CountdownSeconds, &COUNTDOWNS),
-                    ),
                     settings_divider(),
                     setting_row("Show pointer", switch(cx, store, screenshot::ShowCursor)),
                 ),
