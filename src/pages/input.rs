@@ -1,13 +1,15 @@
 //! The Input page: everything that turns a person into text.
 //!
-//! Today that is dictation and the keyboard layout swap, each in its own card.
+//! Today that is dictation, the keyboard layout swap and the scroll direction
+//! of touchpads and mice, each in its own card.
 //! It is filed as *Input* rather than as *Dictation* for the same reason
 //! `input.ron` is — the page is the home for text entry generally.
 //!
 //! Everything on it writes straight to `input.ron`, and crowndictator follows
 //! that file live: the toggle releases its keyboard grab, the shortcut re-arms
 //! it, and the device is picked up at the start of the next recording.
-//! crownpositor follows the same file live for the Caps Lock and Escape swap.
+//! crownpositor follows the same file live for the Caps Lock and Escape swap
+//! and for natural scrolling.
 
 use crownos_config::schema::input;
 use crownui::kit::{StatusOptions, Tone, icons, status};
@@ -27,7 +29,17 @@ pub const PAGE: PageDescriptor = PageDescriptor {
     title: "Input",
     slug: "input",
     icon: icons::MIC,
-    keywords: &["dictation", "microphone", "keyboard", "caps lock", "escape"],
+    keywords: &[
+        "dictation",
+        "microphone",
+        "keyboard",
+        "caps lock",
+        "escape",
+        "scroll",
+        "natural",
+        "touchpad",
+        "mouse",
+    ],
     build,
 };
 
@@ -118,6 +130,14 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                     "Swap Caps Lock and Escape",
                     "Makes the Caps Lock key act as Escape and the Escape key act as Caps Lock",
                     switch(cx, store, input::SwapCapsAndEsc).label("Swap Caps Lock and Escape"),
+                ),
+            ),
+            settings_card_titled(
+                "Touchpad and mouse",
+                setting_row_desc(
+                    "Natural scrolling",
+                    "Content moves with your fingers, as on a phone",
+                    switch(cx, store, input::NaturalScroll).label("Natural scrolling"),
                 ),
             ),
         ),
