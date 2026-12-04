@@ -42,6 +42,7 @@ pub mod crownlink;
 pub mod memory;
 pub mod outputs;
 pub mod plugins;
+pub mod power;
 pub mod session;
 pub mod setup;
 pub mod updates;

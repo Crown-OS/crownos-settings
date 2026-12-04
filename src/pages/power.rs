@@ -1,14 +1,21 @@
 //! The Battery & Power page.
+//!
+//! The idle timeouts write `power.ron`, which the compositor follows. The
+//! profile row instead talks to power-profiles-daemon over D-Bus (see
+//! [`crate::net::power`]), the same client crownbar speaks, so the choice
+//! here and the one in the bar always agree — and both show the truth when
+//! the switch is made anywhere else.
 
-use crownos_config::schema::{PowerProfile, power};
+use crownos_config::schema::power;
 use crownui::kit::icons;
 use crownui::prelude::{AnyView, Cx};
 
-use crate::controls::{Options, choice};
+use crate::controls::{Options, choice, field_choice};
 use crate::layout::{
     glyph, setting_row_desc, setting_row_icon, settings_card, settings_card_titled,
     settings_divider,
 };
+use crate::net::power::Profile;
 use crate::pages::{PageDescriptor, page};
 use crate::state::Store;
 
@@ -24,10 +31,12 @@ static TIMEOUTS: Options<u32> = Options::new(&[
     ("1 hour", 60),
 ]);
 
-static PROFILES: Options<PowerProfile> = Options::new(&[
-    ("Power Saver", PowerProfile::PowerSaver),
-    ("Balanced", PowerProfile::Balanced),
-    ("Performance", PowerProfile::Performance),
+/// The daemon's answer is the value: nothing selected while it has not
+/// answered, and a switch it refuses snaps back to what it reports.
+static PROFILES: Options<Option<Profile>> = Options::new(&[
+    ("Power Saver", Some(Profile::Saver)),
+    ("Balanced", Some(Profile::Balanced)),
+    ("Performance", Some(Profile::Performance)),
 ]);
 
 pub const PAGE: PageDescriptor = PageDescriptor {
@@ -61,7 +70,18 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
             settings_card((setting_row_icon(
                 glyph(icons::BATTERY_FULL),
                 "Power profile",
-                choice(cx, store, power::Profile, &PROFILES),
+                field_choice(
+                    cx,
+                    &PROFILES,
+                    move |runtime| store.power.with(runtime, |state| state.profiles.active),
+                    move |runtime, profile| {
+                        if let Some(profile) = profile {
+                            store
+                                .power
+                                .with_untracked(runtime, |state| state.set_profile(profile));
+                        }
+                    },
+                ),
             ),)),
         ),
     )

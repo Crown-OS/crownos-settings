@@ -32,6 +32,7 @@ use crate::net::audio::{Microphones, follow_microphones};
 use crate::net::crownlink::{CrossDeviceState, crownlink_worker};
 use crate::net::outputs::{Monitor, OutputState, output_worker};
 use crate::net::plugins::{PluginsState, plugins_worker};
+use crate::net::power::{PowerState, power_worker};
 use crate::net::updates::{UpdatesState, updates_worker};
 use crate::net::voice::{VoiceState, voice_worker};
 use crate::net::wallpaper::{WallpaperEvent, WallpaperState, wallpaper_worker};
@@ -55,6 +56,8 @@ pub struct Store {
     pub cross_device: Signal<CrossDeviceState>,
     /// The themes and plugins crownplugind runs, and their settings.
     pub plugins: Signal<PluginsState>,
+    /// power-profiles-daemon: the profile the machine actually runs on.
+    pub power: Signal<PowerState>,
     /// The microphones in the PipeWire graph, followed as they come and go;
     /// see [`crate::net::audio`] for why that needs no worker.
     pub microphones: Signal<Microphones>,
@@ -90,6 +93,7 @@ impl Store {
             outputs: runtime.signal(OutputState::default()),
             cross_device: runtime.signal(CrossDeviceState::default()),
             plugins: runtime.signal(PluginsState::default()),
+            power: runtime.signal(PowerState::default()),
             microphones: runtime.signal(Microphones::default()),
             voice: runtime.signal(VoiceState::default()),
             updates: runtime.signal(UpdatesState::default()),
@@ -109,6 +113,7 @@ impl Store {
         output_worker(cx, self.outputs);
         crownlink_worker(cx, self.cross_device);
         plugins_worker(cx, self.plugins);
+        power_worker(cx, self.power);
         voice_worker(cx, self.voice);
         updates_worker(cx, self.updates);
         android_worker(cx, self.android);
