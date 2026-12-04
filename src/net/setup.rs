@@ -1,5 +1,5 @@
-//! The post-install choices that `crownos-setup` applies: the web browser and
-//! the developer tools. The choices and the task states are read without
+//! The post-install choices that `crownos-setup` applies: the developer
+//! tools. The browser is chosen at install time. The choices and the task states are read without
 //! privileges. Changes go through `pkexec`.
 //!
 //! The runner package can be missing. Then the choices and states read as
@@ -10,8 +10,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use crownos_config::system::{
-    Browser, DeveloperTool, MAX_TASK_ATTEMPTS, PLAYWRIGHT_MCP_SERVER, SetupConfig,
-    SetupConfigError, SetupStateError, SetupTask, TaskState, TaskStatus,
+    DeveloperTool, MAX_TASK_ATTEMPTS, PLAYWRIGHT_MCP_SERVER, SetupConfig, SetupConfigError,
+    SetupStateError, SetupTask, TaskState, TaskStatus,
 };
 
 use crate::util::pkexec::{AdminAction, run_as_admin};
@@ -108,24 +108,6 @@ impl SetupStatus {
             .iter()
             .any(|(candidate, installed)| *candidate == tool && *installed)
     }
-}
-
-pub fn browser_line(status: &SetupStatus) -> String {
-    let line = match (
-        status.task_status(SetupTask::Browser),
-        status.browser_installed,
-    ) {
-        (Some(TaskStatus::Failed { message }), _) => {
-            return failed(status.gave_up(SetupTask::Browser), message);
-        }
-        (Some(TaskStatus::Running), _) => SETTING_UP,
-        (Some(TaskStatus::Pending), _) => WAITING_FOR_NETWORK,
-        (None, false) if status.runner_available => WAITING_FOR_NETWORK,
-        (Some(TaskStatus::Done), true) => "Installed and set as default",
-        (None, true) => "Installed",
-        (Some(TaskStatus::Done) | None, false) => NOT_INSTALLED,
-    };
-    line.to_owned()
 }
 
 /// The `developer-tools` task covers every tool, so its progress and failure
@@ -241,10 +223,6 @@ fn state_error_detail(error: &SetupStateError) -> String {
     }
 }
 
-pub async fn set_browser(browser: Browser) -> Result<AdminAction> {
-    run_setup(["browser", "set", browser.id()]).await
-}
-
 pub async fn set_tool(tool: DeveloperTool, enabled: bool) -> Result<AdminAction> {
     let switch = if enabled { "on" } else { "off" };
     run_setup(["tools", "set", tool.id(), switch]).await
@@ -256,6 +234,8 @@ async fn run_setup<const COUNT: usize>(args: [&'static str; COUNT]) -> Result<Ad
 
 #[cfg(test)]
 mod tests {
+    use crownos_config::system::Browser;
+
     use super::*;
 
     fn state(status: TaskStatus) -> TaskState {
@@ -289,12 +269,6 @@ mod tests {
         }
     }
 
-    fn browser(task: TaskStatus, installed: bool) -> String {
-        let mut status = system(&[(SetupTask::Browser, task)]);
-        status.browser_installed = installed;
-        browser_line(&status)
-    }
-
     fn playwright(task: Option<TaskStatus>, installed: bool, runner_available: bool) -> String {
         let mut status = system(&[]);
         status.tasks = task
@@ -315,30 +289,6 @@ mod tests {
             .collect();
         status.config.developer_tools.codex = true;
         tool_line(&status, DeveloperTool::Codex)
-    }
-
-    #[test]
-    fn browser_lines() {
-        assert_eq!(browser(TaskStatus::Done, false), "Not installed");
-        assert_eq!(
-            browser(TaskStatus::Done, true),
-            "Installed and set as default"
-        );
-        assert_eq!(
-            browser(TaskStatus::Running, false),
-            "Setting up in the background"
-        );
-        assert_eq!(
-            browser(TaskStatus::Pending, false),
-            "Waits for the computer to be online"
-        );
-        assert_eq!(browser(failure(), true), "Failed: no network");
-        let mut status = system(&[]);
-        status.browser_installed = true;
-        assert_eq!(browser_line(&status), "Installed");
-        status.browser_installed = false;
-        status.runner_available = false;
-        assert_eq!(browser_line(&status), "Not installed");
     }
 
     #[test]
@@ -448,11 +398,10 @@ mod tests {
         status.browser_installed = true;
         status.playwright_installed = true;
         assert!(status.is_busy(), "the runner retries the task");
-        assert_eq!(browser_line(&status), "Failed: no network");
+        assert_eq!(task_line(&status.tasks[0].1), "Failed: no network");
 
         status.tasks[0].1.attempts = MAX_TASK_ATTEMPTS;
         assert!(!status.is_busy());
-        assert_eq!(browser_line(&status), "Failed after 3 attempts: no network");
         assert_eq!(
             task_line(&status.tasks[0].1),
             "Failed after 3 attempts: no network"

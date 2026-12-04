@@ -106,7 +106,6 @@ pub static GROUPS: &[PageGroup] = &[
             default_apps::PAGE,
             gaming::PAGE,
             windows_apps::PAGE,
-            setup::BROWSER_PAGE,
             setup::DEVELOPER_TOOLS_PAGE,
             performance::PAGE,
             power::PAGE,
