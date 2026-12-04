@@ -12,6 +12,7 @@
 
 mod accounts;
 mod android;
+mod app_support;
 mod appearance;
 mod bluetooth;
 mod cross_device;
@@ -31,7 +32,6 @@ mod sound;
 mod updates;
 mod voice;
 mod wifi;
-mod windows_apps;
 
 use crownui::prelude::{AnyView, Cx, View, ViewSeq};
 
@@ -103,7 +103,7 @@ pub static GROUPS: &[PageGroup] = &[
             screen_capture::PAGE,
             default_apps::PAGE,
             gaming::PAGE,
-            windows_apps::PAGE,
+            app_support::PAGE,
             setup::DEVELOPER_TOOLS_PAGE,
             performance::PAGE,
             power::PAGE,
