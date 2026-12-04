@@ -21,7 +21,6 @@ mod gaming;
 mod input;
 mod keybinds;
 mod lock_screen;
-mod notifications;
 mod performance;
 mod plugins;
 mod power;
@@ -100,7 +99,6 @@ pub static GROUPS: &[PageGroup] = &[
         label: "System",
         pages: &[
             keybinds::PAGE,
-            notifications::PAGE,
             android::PAGE,
             screenshot::PAGE,
             default_apps::PAGE,
