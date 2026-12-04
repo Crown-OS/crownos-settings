@@ -39,6 +39,7 @@
 pub mod android;
 pub mod audio;
 pub mod crownlink;
+pub mod gaming;
 pub mod memory;
 pub mod outputs;
 pub mod plugins;

@@ -16,6 +16,7 @@ mod appearance;
 mod bluetooth;
 mod cross_device;
 mod display;
+mod gaming;
 mod input;
 mod keybinds;
 mod lock_screen;
@@ -101,6 +102,7 @@ pub static GROUPS: &[PageGroup] = &[
             notifications::PAGE,
             android::PAGE,
             screenshot::PAGE,
+            gaming::PAGE,
             windows_apps::PAGE,
             setup::BROWSER_PAGE,
             setup::DEVELOPER_TOOLS_PAGE,

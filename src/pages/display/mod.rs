@@ -13,11 +13,11 @@
 //!   of [`selected`] are preferences in `compositor.ron`.
 //! * Brightness goes to the compositor over `crownos_output_brightness_v1`.
 
-mod adaptive_sync;
+pub(crate) mod adaptive_sync;
 mod arrangement;
 mod light;
 mod monitors;
-mod output_names;
+pub(crate) mod output_names;
 mod selected;
 mod workspaces;
 
