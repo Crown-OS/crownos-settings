@@ -11,6 +11,7 @@
 //! lists from the live plugin list.
 
 mod accounts;
+mod ai_enhancements;
 mod android;
 mod app_support;
 mod appearance;
@@ -30,7 +31,6 @@ mod screen_capture;
 mod setup;
 mod sound;
 mod updates;
-mod voice;
 mod wifi;
 
 use crownui::prelude::{AnyView, Cx, View, ViewSeq};
@@ -87,7 +87,7 @@ pub static GROUPS: &[PageGroup] = &[
             plugins::PAGE,
             display::PAGE,
             sound::PAGE,
-            voice::PAGE,
+            ai_enhancements::PAGE,
             input::PAGE,
         ],
     },
