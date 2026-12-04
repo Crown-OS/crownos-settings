@@ -5,18 +5,19 @@
 //! `input.ron` is — the page is the home for text entry generally.
 //!
 //! Everything on it writes straight to `input.ron`, and crowndictator follows
-//! that file live: the toggle releases its keyboard grab, the shortcut re-arms
-//! it, and the device is picked up at the start of the next recording.
+//! that file live: the toggle releases its keyboard grab, and the device is
+//! picked up at the start of the next recording. The dictation shortcut is on
+//! the Keybinds page, with the other global shortcuts.
 //! crownpositor follows the same file live for the Caps Lock and Escape swap.
 
 use crownos_config::schema::input;
 use crownui::kit::{StatusOptions, Tone, icons, status};
 use crownui::prelude::{AnyView, Cx, Runtime, Semantic, bind, vstack};
 
-use crate::controls::{NamedOption, auto_name_choice, keybind, ranged_slider, switch};
+use crate::controls::{NamedOption, auto_name_choice, ranged_slider, switch};
 use crate::layout::{
     glyph, optional, setting_row_content, setting_row_desc, setting_row_icon, settings_card_titled,
-    settings_divider, when,
+    settings_divider,
 };
 use crate::net::audio::Microphones;
 use crate::pages::{PageDescriptor, page};
@@ -67,29 +68,11 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                 (
                     setting_row_desc(
                         "Dictation",
-                        "Hold the shortcut anywhere to speak, release to type what you said",
+                        "Hold the dictation shortcut anywhere to speak, then release it to type what you said. Set the shortcut on the Keybinds page",
                         switch(cx, store, input::DictationEnabled),
                     ),
                     settings_divider(),
                     setting_row_icon(glyph(icons::MIC), "Microphone source", microphone),
-                    settings_divider(),
-                    setting_row_desc(
-                        "Shortcut",
-                        "Click, then press the keys you want to hold",
-                        keybind(cx, store, input::DictationHotkey).disabled(disabled()),
-                    ),
-                    // A cleared shortcut leaves the feature on with no way to
-                    // reach it — worth saying, because the rest of the card looks
-                    // perfectly healthy.
-                    when(
-                        move |runtime| {
-                            enabled(runtime)
-                                && store.get(runtime, input::DictationHotkey).is_empty()
-                        },
-                        |_| {
-                            warning("No shortcut is set, so dictation cannot be started".to_owned())
-                        },
-                    ),
                     // A microphone that has since been unplugged is still what the
                     // user asked for, so it is not silently rewritten — but
                     // recording falls back to the default until it is back.
