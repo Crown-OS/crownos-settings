@@ -26,3 +26,4 @@ pub mod texture;
 pub mod theme;
 pub mod tree_size;
 pub mod worker;
+pub mod xdg_dirs;
