@@ -82,7 +82,10 @@ pub fn card(store: Store) -> impl View {
             let deep_color = physical_names
                 .clone()
                 .map(|names| colour::deep_color_row(cx, store, name.clone(), names));
-            let hdr = hdr_capable.map(colour::hdr_row);
+            let hdr = hdr_capable
+                .filter(|capable| *capable)
+                .and(physical_names.clone())
+                .map(|names| colour::hdr_row(cx, store, names));
             let shell = physical_names.map(|names| shell::rows(cx, store, name.clone(), names));
             let draft = Draft { outputs, name };
             settings_card_titled(

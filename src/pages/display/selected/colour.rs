@@ -5,7 +5,7 @@ use crownui::kit::toggle;
 use crownui::prelude::{Cx, Runtime, Semantic, Signal, View, bind, vstack};
 
 use super::super::output_names::OutputNames;
-use crate::layout::{setting_row, setting_row_desc, settings_divider, value_text};
+use crate::layout::{setting_row_desc, settings_divider};
 use crate::net::outputs::OutputState;
 use crate::state::Store;
 use crate::util::bridge::bridge;
@@ -77,13 +77,37 @@ fn deep_color_note(on: bool, scanout_bits: Option<u32>) -> &'static str {
     }
 }
 
-pub fn hdr_row(hdr_capable: bool) -> impl View {
-    let support = if hdr_capable {
-        "Supported"
-    } else {
-        "Not supported"
-    };
-    vstack((settings_divider(), setting_row("HDR", value_text(support))))
+pub fn hdr_row(cx: &mut Cx, store: Store, names: OutputNames) -> impl View + use<> {
+    let reading = names.clone();
+    let on = bridge(
+        cx,
+        move |runtime| {
+            store.section(runtime, |compositor: &Compositor| {
+                reading
+                    .setting(compositor)
+                    .and_then(|setting| setting.hdr)
+                    .unwrap_or(false)
+            })
+        },
+        move |runtime, on| {
+            store.update(runtime, |compositor: &mut Compositor| {
+                scan_out_hdr(compositor, &names, on);
+            });
+        },
+    );
+    vstack((
+        settings_divider(),
+        setting_row_desc(
+            "HDR",
+            "Scan out BT.2100 PQ for HDR content",
+            toggle(on).label("HDR"),
+        ),
+    ))
+}
+
+/// SDR is the default, so switching HDR off clears the override.
+fn scan_out_hdr(compositor: &mut Compositor, names: &OutputNames, on: bool) {
+    names.set_override(compositor, |setting| &mut setting.hdr, on.then_some(true));
 }
 
 #[cfg(test)]
@@ -112,6 +136,26 @@ mod tests {
             monitor
                 .setting(&compositor)
                 .map(|setting| setting.deep_color),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn switching_hdr_off_clears_the_override() {
+        let monitor = names("DP-1", "DP-1");
+        let mut compositor = Compositor::default();
+
+        scan_out_hdr(&mut compositor, &monitor, true);
+        assert_eq!(
+            monitor
+                .setting(&compositor)
+                .and_then(|setting| setting.hdr),
+            Some(true)
+        );
+
+        scan_out_hdr(&mut compositor, &monitor, false);
+        assert_eq!(
+            monitor.setting(&compositor).map(|setting| setting.hdr),
             Some(None)
         );
     }
