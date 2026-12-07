@@ -72,47 +72,33 @@ async fn wait_until(deadline: Option<Instant>) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::time::Duration;
 
     use android_protocol::{RuntimeStatus, android};
-    use crownos_ipc::adapter::tokio::{AsyncClient, serve as serve_requests};
-    use crownos_ipc::{Error as IpcError, MethodMsg, ServiceBuilder};
+    use crownos_ipc::{Error as IpcError, PeerId, Server};
     use tokio::sync::mpsc::unbounded_channel;
     use tokio::time::timeout;
 
     use super::*;
     use crate::net::android::AndroidService;
+    use crate::net::android::fake_daemon::connect;
 
-    /// Answers `stop` as crown-androidd does: the status change goes out
-    /// before the reply, and nothing follows it.
-    fn serve_stop_in(directory: &Path) -> Result<(), IpcError> {
-        let mut server = ServiceBuilder::new(android::SERVICE)
-            .directory(directory)
-            .build()?;
-        tokio::spawn(async move {
-            serve_requests(&mut server, |server, peer, request| {
-                if request.selector == <android::stop as MethodMsg>::SELECTOR {
-                    server.emit(&android::RuntimeChanged {
-                        status: RuntimeStatus::stopped(),
-                    })?;
-                    server.reply(peer, request.req_id, &[], Vec::new())?;
-                }
-                Ok(true)
-            })
-            .await
-        });
-        Ok(())
+    /// As crown-androidd does: the status change goes out before the reply,
+    /// and nothing follows it.
+    fn announce_then_reply(
+        server: &mut Server,
+        peer: PeerId,
+        request_id: u32,
+    ) -> Result<(), IpcError> {
+        server.emit(&android::RuntimeChanged {
+            status: RuntimeStatus::stopped(),
+        })?;
+        server.reply(peer, request_id, &[], Vec::new())
     }
 
     #[tokio::test]
     async fn the_status_sent_during_stop_reaches_the_page() -> Result<(), IpcError> {
-        let directory =
-            std::env::temp_dir().join(format!("crownsettings-androidd-{}", std::process::id()));
-        serve_stop_in(&directory)?;
-        let mut client = AsyncClient::connect_in(&directory, android::SERVICE)?;
-        client.subscribe::<android::RuntimeChanged>().await?;
-
+        let client = connect("stop-status", announce_then_reply).await?;
         let (events, mut page) = unbounded_channel();
         let proxy = MessageProxy::from(events);
         let mut daemon = Daemon::new(proxy.clone());
@@ -124,7 +110,6 @@ mod tests {
         let stopped = AndroidEvent::Service(AndroidService::Answered(RuntimeStatus::stopped()));
         let event = timeout(Duration::from_secs(5), page.recv()).await;
         assert_eq!(event.ok().flatten(), Some(stopped));
-        let _ = std::fs::remove_dir_all(directory);
         Ok(())
     }
 }

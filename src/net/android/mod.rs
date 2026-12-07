@@ -9,6 +9,8 @@
 //! starts when an app is launched, never because this page looked.
 
 mod daemon;
+#[cfg(test)]
+mod fake_daemon;
 mod removal;
 mod survey;
 mod worker;
