@@ -141,18 +141,31 @@ impl Daemon {
         self.say(AndroidEvent::Service(service));
     }
 
-    /// Hand the page what the daemon pushed: the newest runtime status and
-    /// setup record. A setup that just finished changed `android.ron`, so the
-    /// disk is read again.
+    /// Hand the page what the daemon pushed and the client has queued: the
+    /// newest runtime status and setup record. Never waits for the socket, so
+    /// it also picks up the events that arrived during a call. A setup that
+    /// just finished changed `android.ron`, so the disk is read again.
     pub(super) async fn forward_events(&mut self) {
-        let Some(client) = self.client.as_mut() else {
-            return;
-        };
-        let inner = client.client_mut();
-        let runtime = std::iter::from_fn(|| inner.next_event::<android::RuntimeChanged>()).last();
-        let setup = std::iter::from_fn(|| inner.next_event::<android::SetupProgress>()).last();
-        let closed = inner.is_closed();
+        while let Some(client) = self.client.as_mut() {
+            let inner = client.client_mut();
+            let runtime =
+                std::iter::from_fn(|| inner.next_event::<android::RuntimeChanged>()).last();
+            let setup = std::iter::from_fn(|| inner.next_event::<android::SetupProgress>()).last();
+            if runtime.is_none() && setup.is_none() {
+                if inner.is_closed() {
+                    self.unreachable();
+                }
+                return;
+            }
+            self.forward(runtime, setup).await;
+        }
+    }
 
+    async fn forward(
+        &mut self,
+        runtime: Option<android::RuntimeChanged>,
+        setup: Option<android::SetupProgress>,
+    ) {
         if let Some(progress) = setup {
             let finished = progress.status.stage.is_final();
             self.say(AndroidEvent::Setup(Some(progress.status)));
@@ -168,9 +181,6 @@ impl Daemon {
             if running {
                 self.ask_registration_id().await;
             }
-        }
-        if closed {
-            self.unreachable();
         }
     }
 }
