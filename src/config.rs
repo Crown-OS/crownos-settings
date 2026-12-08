@@ -24,7 +24,8 @@ use crownconfig::{SectionWatch, watch_section};
 use crownos_config::Key;
 use crownos_config::schema::{
     Agents, Android, AppActions, Appearance, Bluetooth, Camera, Compositor, ContextAccess, Display,
-    Glass, Input, Keybinds, Lock, Power, Screenshot, Sound, Theme, VisualContext, Voice, Wifi,
+    Glass, Inference, Input, Keybinds, Lock, Power, Screenshot, Sound, Theme, VisualContext, Voice,
+    Wifi,
 };
 use crownui::prelude::{Cx, Runtime, Signal};
 use serde::Serialize;
@@ -198,6 +199,7 @@ sections! {
     sound: Sound,
     voice: Voice,
     camera: Camera,
+    inference: Inference,
     input: Input,
     keybinds: Keybinds,
     power: Power,

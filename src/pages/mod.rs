@@ -22,6 +22,7 @@ mod display;
 mod gaming;
 mod input;
 mod keybinds;
+mod local_ai;
 mod lock_screen;
 mod performance;
 mod plugins;
@@ -88,6 +89,7 @@ pub static GROUPS: &[PageGroup] = &[
             display::PAGE,
             sound::PAGE,
             ai_enhancements::PAGE,
+            local_ai::PAGE,
             input::PAGE,
         ],
     },

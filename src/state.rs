@@ -30,6 +30,7 @@ use crate::config::{Section, Settings};
 use crate::net::android::{AndroidState, android_worker};
 use crate::net::audio::{Microphones, follow_microphones};
 use crate::net::crownlink::{CrossDeviceState, crownlink_worker};
+use crate::net::inference::{InferenceState, inference_worker};
 use crate::net::outputs::{Monitor, OutputState, output_worker};
 use crate::net::plugins::{PluginsState, plugins_worker};
 use crate::net::power::{PowerState, power_worker};
@@ -63,6 +64,8 @@ pub struct Store {
     pub microphones: Signal<Microphones>,
     /// crown-voiced, as far as the Voice page's status row is concerned.
     pub voice: Signal<VoiceState>,
+    /// crownos-inferenced: the models the Local AI page offers and the ones it runs.
+    pub inference: Signal<InferenceState>,
     /// crownos-updated: the next release and the update step in progress.
     pub updates: Signal<UpdatesState>,
     /// crown-androidd and the Android setup, for the Android apps page.
@@ -96,6 +99,7 @@ impl Store {
             power: runtime.signal(PowerState::default()),
             microphones: runtime.signal(Microphones::default()),
             voice: runtime.signal(VoiceState::default()),
+            inference: runtime.signal(InferenceState::default()),
             updates: runtime.signal(UpdatesState::default()),
             android: runtime.signal(AndroidState::default()),
         }
@@ -115,6 +119,7 @@ impl Store {
         plugins_worker(cx, self.plugins);
         power_worker(cx, self.power);
         voice_worker(cx, self.voice);
+        inference_worker(cx, self.inference);
         updates_worker(cx, self.updates);
         android_worker(cx, self.android);
     }
