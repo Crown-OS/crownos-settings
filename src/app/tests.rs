@@ -418,9 +418,9 @@ fn updates_window(show: ShowUpdateState) -> TestApp {
 #[test]
 fn the_restart_an_update_needs_shows_before_apply() {
     let mut app = updates_window(|_, _| {});
-    assert!(app.exists(
-        role(Role::Text).name("After the update: Restart computer. It updates linux-cachyos.")
-    ));
+    assert!(
+        app.exists(role(Role::Text).name("After the update: Restart computer. It updates linux."))
+    );
 }
 
 /// An old daemon asks for a restart of the computer, not for a retry.
