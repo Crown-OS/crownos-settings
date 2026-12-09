@@ -85,13 +85,16 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 # Encodes the Cross-device pairing invitation; the modules are painted as
 # rectangles, so no image backend is needed.
 qrcode = { version = "0.14", default-features = false }
-# Only for naming the bounds `crownos-config`'s load/save need, so this crate can be
-# generic over "some config section" instead of listing every one by hand.
-serde = "1"
+# Names the bounds `crownos-config`'s load/save need, so this crate can be generic over
+# "some config section" instead of listing every one by hand. Also reads the model list of
+# crownos-inferenced for the Local AI page.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # CrownUI runs `cx.spawn` futures on tokio; the backends need its timers,
 # channels, `select!` and — for the Display page's Wayland connection —
 # `io::unix::AsyncFd`.
 tokio = { version = "1", default-features = false, features = [
+  "io-util",
   "macros",
   "net",
   "rt",

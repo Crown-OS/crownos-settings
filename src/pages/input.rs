@@ -1,22 +1,20 @@
-//! The Input page: everything that turns a person into text.
-//!
-//! Today that is dictation and the keyboard layout swap, each in its own card.
-//! It is filed as *Input* rather than as *Dictation* for the same reason
-//! `input.ron` is — the page is the home for text entry generally.
+//! The Input page: the keyboard, the mouse, the trackpad and dictation, each
+//! in its own card.
 //!
 //! Everything on it writes straight to `input.ron`, and crowndictator follows
-//! that file live: the toggle releases its keyboard grab, the shortcut re-arms
-//! it, and the device is picked up at the start of the next recording.
-//! crownpositor follows the same file live for the Caps Lock and Escape swap.
+//! that file live: the toggle releases its keyboard grab, and the device is
+//! picked up at the start of the next recording. The dictation shortcut is on
+//! the Keybinds page, with the other global shortcuts.
+//! crownpositor follows the same file live for the keyboard, mouse and trackpad.
 
 use crownos_config::schema::input;
 use crownui::kit::{StatusOptions, Tone, icons, status};
-use crownui::prelude::{AnyView, Cx, Runtime, Semantic, bind, vstack};
+use crownui::prelude::{AnyView, Cx, Runtime, Semantic, View, bind, vstack};
 
-use crate::controls::{NamedOption, auto_name_choice, keybind, ranged_slider, switch};
+use crate::controls::{NamedOption, auto_name_choice, percent_slider, ranged_slider, switch};
 use crate::layout::{
     glyph, optional, setting_row_content, setting_row_desc, setting_row_icon, settings_card_titled,
-    settings_divider, when,
+    settings_divider,
 };
 use crate::net::audio::Microphones;
 use crate::pages::{PageDescriptor, page};
@@ -27,7 +25,19 @@ pub const PAGE: PageDescriptor = PageDescriptor {
     title: "Input",
     slug: "input",
     icon: icons::MIC,
-    keywords: &["dictation", "microphone", "keyboard", "caps lock", "escape"],
+    keywords: &[
+        "dictation",
+        "microphone",
+        "keyboard",
+        "caps lock",
+        "escape",
+        "mouse",
+        "trackpad",
+        "touchpad",
+        "sensitivity",
+        "acceleration",
+        "natural scrolling",
+    ],
     build,
 };
 
@@ -62,34 +72,19 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
     page(
         &PAGE,
         (
+            keyboard_card(cx, store),
+            mouse_card(cx, store),
+            trackpad_card(cx, store),
             settings_card_titled(
                 "Dictation",
                 (
                     setting_row_desc(
                         "Dictation",
-                        "Hold the shortcut anywhere to speak, release to type what you said",
+                        "Hold the dictation shortcut anywhere to speak, then release it to type what you said. Set the shortcut on the Keybinds page",
                         switch(cx, store, input::DictationEnabled),
                     ),
                     settings_divider(),
                     setting_row_icon(glyph(icons::MIC), "Microphone source", microphone),
-                    settings_divider(),
-                    setting_row_desc(
-                        "Shortcut",
-                        "Click, then press the keys you want to hold",
-                        keybind(cx, store, input::DictationHotkey).disabled(disabled()),
-                    ),
-                    // A cleared shortcut leaves the feature on with no way to
-                    // reach it — worth saying, because the rest of the card looks
-                    // perfectly healthy.
-                    when(
-                        move |runtime| {
-                            enabled(runtime)
-                                && store.get(runtime, input::DictationHotkey).is_empty()
-                        },
-                        |_| {
-                            warning("No shortcut is set, so dictation cannot be started".to_owned())
-                        },
-                    ),
                     // A microphone that has since been unplugged is still what the
                     // user asked for, so it is not silently rewritten — but
                     // recording falls back to the default until it is back.
@@ -117,33 +112,80 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                     ),
                 ),
             ),
-            settings_card_titled(
-                "Keyboard",
-                (
-                    setting_row_desc(
-                        "Swap Caps Lock and Escape",
-                        "Makes the Caps Lock key act as Escape and the Escape key act as Caps Lock",
-                        switch(cx, store, input::SwapCapsAndEsc).label("Swap Caps Lock and Escape"),
-                    ),
-                    settings_divider(),
-                    setting_row_desc(
-                        "Repeat delay",
-                        "How long to hold a key before it starts repeating, in milliseconds",
-                        ranged_slider(cx, store, input::KeyboardRepeatDelay, REPEAT_DELAY_MS),
-                    ),
-                    settings_divider(),
-                    setting_row_desc(
-                        "Repeat rate",
-                        "How many times a second a held key repeats",
-                        ranged_slider(cx, store, input::KeyboardRepeatRate, REPEAT_RATE),
-                    ),
-                ),
+        ),
+    )
+}
+
+fn keyboard_card(cx: &mut Cx, store: Store) -> impl View + use<> {
+    settings_card_titled(
+        "Keyboard",
+        (
+            setting_row_desc(
+                "Swap Caps Lock and Escape",
+                "Makes the Caps Lock key act as Escape and the Escape key act as Caps Lock",
+                switch(cx, store, input::SwapCapsAndEsc).label("Swap Caps Lock and Escape"),
+            ),
+            settings_divider(),
+            setting_row_desc(
+                "Repeat delay",
+                "How long to hold a key before it starts repeating, in milliseconds",
+                ranged_slider(cx, store, input::KeyboardRepeatDelay, REPEAT_DELAY_MS),
+            ),
+            settings_divider(),
+            setting_row_desc(
+                "Repeat rate",
+                "How many times a second a held key repeats",
+                ranged_slider(cx, store, input::KeyboardRepeatRate, REPEAT_RATE),
             ),
         ),
     )
 }
 
-fn warning(message: String) -> impl crownui::prelude::View {
+fn mouse_card(cx: &mut Cx, store: Store) -> impl View + use<> {
+    settings_card_titled(
+        "Mouse",
+        (
+            setting_row_desc(
+                "Sensitivity",
+                "How fast the pointer moves with the mouse",
+                percent_slider(cx, store, input::MouseSensitivity).label("Mouse sensitivity"),
+            ),
+            settings_divider(),
+            setting_row_desc(
+                "Acceleration",
+                "Moves the pointer farther when you move the mouse faster",
+                switch(cx, store, input::MouseAcceleration).label("Mouse acceleration"),
+            ),
+            settings_divider(),
+            setting_row_desc(
+                "Natural scrolling",
+                "Moves the content in the direction that the wheel turns",
+                switch(cx, store, input::MouseNaturalScroll).label("Mouse natural scrolling"),
+            ),
+        ),
+    )
+}
+
+fn trackpad_card(cx: &mut Cx, store: Store) -> impl View + use<> {
+    settings_card_titled(
+        "Trackpad",
+        (
+            setting_row_desc(
+                "Sensitivity",
+                "How fast the pointer moves with your finger",
+                percent_slider(cx, store, input::TrackpadSensitivity).label("Trackpad sensitivity"),
+            ),
+            settings_divider(),
+            setting_row_desc(
+                "Natural scrolling",
+                "Moves the content in the direction that your fingers move",
+                switch(cx, store, input::TrackpadNaturalScroll).label("Trackpad natural scrolling"),
+            ),
+        ),
+    )
+}
+
+fn warning(message: String) -> impl View {
     vstack((
         settings_divider(),
         setting_row_content(status(message).tone(Tone::Warning)),

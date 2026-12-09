@@ -39,7 +39,9 @@
 pub mod android;
 pub mod audio;
 pub mod crownlink;
+pub mod default_apps;
 pub mod gaming;
+pub mod inference;
 pub mod memory;
 pub mod outputs;
 pub mod plugins;

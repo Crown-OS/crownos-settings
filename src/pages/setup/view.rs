@@ -1,6 +1,6 @@
-//! What the Web Browser and Developer Tools pages share: the setup status,
-//! read when the page opens and again while a task runs, the requests that
-//! change it, and the notices about it.
+//! What the Developer Tools page reads: the setup status, read when the page
+//! opens and again while a task runs, the requests that change it, and the
+//! notices about it.
 //!
 //! The status is `None` until the first read arrives. Until then the rows say
 //! "Checking…", the controls stay locked, and no notice shows.

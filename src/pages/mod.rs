@@ -11,27 +11,28 @@
 //! lists from the live plugin list.
 
 mod accounts;
+mod ai_enhancements;
 mod android;
+mod app_support;
 mod appearance;
 mod bluetooth;
 mod cross_device;
+mod default_apps;
 mod display;
 mod gaming;
 mod input;
 mod keybinds;
+mod local_ai;
 mod lock_screen;
-mod notifications;
 mod performance;
 mod plugins;
 mod power;
 mod privacy;
-mod screenshot;
+mod screen_capture;
 mod setup;
 mod sound;
 mod updates;
-mod voice;
 mod wifi;
-mod windows_apps;
 
 use crownui::prelude::{AnyView, Cx, View, ViewSeq};
 
@@ -87,7 +88,8 @@ pub static GROUPS: &[PageGroup] = &[
             plugins::PAGE,
             display::PAGE,
             sound::PAGE,
-            voice::PAGE,
+            ai_enhancements::PAGE,
+            local_ai::PAGE,
             input::PAGE,
         ],
     },
@@ -99,12 +101,11 @@ pub static GROUPS: &[PageGroup] = &[
         label: "System",
         pages: &[
             keybinds::PAGE,
-            notifications::PAGE,
             android::PAGE,
-            screenshot::PAGE,
+            screen_capture::PAGE,
+            default_apps::PAGE,
             gaming::PAGE,
-            windows_apps::PAGE,
-            setup::BROWSER_PAGE,
+            app_support::PAGE,
             setup::DEVELOPER_TOOLS_PAGE,
             performance::PAGE,
             power::PAGE,

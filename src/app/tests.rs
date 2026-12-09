@@ -124,7 +124,7 @@ fn a_keyword_finds_the_page_that_holds_it() {
     press(&mut app, "noise");
     app.press_key("Enter");
     app.settle();
-    assert!(app.exists(role(Role::ScrollView).name("Voice")));
+    assert!(app.exists(role(Role::ScrollView).name("AI Enhancements")));
 }
 
 fn press(app: &mut TestApp, keys: &str) {
@@ -241,9 +241,10 @@ fn a_missing_plugin_daemon_reads_as_a_calm_notice() {
 /// that to be switched on; the hardware choice applies to every stream.
 #[test]
 fn the_enhancement_waits_for_the_all_apps_switch() {
-    let mut app = window(ordinal_of("Voice"), false);
+    let mut app = window(ordinal_of("AI Enhancements"), false);
     app.settle();
-    assert_eq!(app.find(role(Role::Switch)).states.checked, Some(false));
+    let all_apps = role(Role::Switch).name("Enhance microphone for all apps");
+    assert_eq!(app.find(all_apps).states.checked, Some(false));
     assert!(
         app.find(role(Role::ComboBox).name("Noise suppression"))
             .states
@@ -259,7 +260,7 @@ fn the_enhancement_waits_for_the_all_apps_switch() {
 
 #[test]
 fn the_voice_status_names_the_backend_or_stays_calm_without_one() {
-    let mut app = window(ordinal_of("Voice"), true);
+    let mut app = window(ordinal_of("AI Enhancements"), true);
     app.settle();
     assert!(app.exists(text("cpu: Ryzen 7 7840U")));
 
@@ -269,7 +270,7 @@ fn the_voice_status_names_the_backend_or_stays_calm_without_one() {
             store.voice.update(cx, |voice| {
                 voice.service = crate::net::voice::VoiceService::NotInstalled;
             });
-            shell(cx, store, ordinal_of("Voice"))
+            shell(cx, store, ordinal_of("AI Enhancements"))
         }),
         WIDTH,
         HEIGHT,

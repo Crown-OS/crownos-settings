@@ -840,6 +840,7 @@ dependencies = [
  "qrcode",
  "semantics",
  "serde",
+ "serde_json",
  "sha2",
  "taffy-layout",
  "tokio",

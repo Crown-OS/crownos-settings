@@ -24,11 +24,10 @@ pub const LAYOUTS: [(ClockLayout, &str); 3] = [
     (ClockLayout::Stacked, "Stacked"),
 ];
 /// The fonts the Clock & colour sheet offers, in the order it shows them.
-pub const FONTS: [(ClockFont, &str); 7] = [
+pub const FONTS: [(ClockFont, &str); 6] = [
     (ClockFont::Sans, "Sans"),
     (ClockFont::Grotesk, "Grotesk"),
     (ClockFont::Serif, "Serif"),
-    (ClockFont::Higher, "Higher"),
     (ClockFont::Apache, "Apache"),
     (ClockFont::Boston, "Boston"),
     (ClockFont::Tribo, "Tribo"),

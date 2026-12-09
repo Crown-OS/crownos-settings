@@ -1,4 +1,4 @@
-//! The Windows Apps page: run .exe and .msi programs with Wine.
+//! The App Support page: run Windows .exe and .msi programs with Wine.
 
 use std::time::Duration;
 
@@ -16,10 +16,10 @@ use crate::util::worker::mailbox;
 const RECHECK_INTERVAL: Duration = Duration::from_secs(5);
 
 pub const PAGE: PageDescriptor = PageDescriptor {
-    title: "Windows Apps",
-    slug: "windows-apps",
+    title: "App Support",
+    slug: "app-support",
     icon: icons::APP_WINDOW,
-    keywords: &["wine", "exe", "msi", "compatibility"],
+    keywords: &["windows", "wine", "exe", "msi", "compatibility"],
     build,
 };
 

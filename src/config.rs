@@ -23,8 +23,8 @@ use std::fmt::Debug;
 use crownconfig::{SectionWatch, watch_section};
 use crownos_config::Key;
 use crownos_config::schema::{
-    Agents, Android, AppActions, Appearance, Bluetooth, Compositor, ContextAccess, Display, Glass,
-    Input, Keybinds, Lock, Notifications, Power, Screenshot, Sound, Theme, VisualContext, Voice,
+    Agents, Android, AppActions, Appearance, Bluetooth, Camera, Compositor, ContextAccess, Display,
+    Glass, Inference, Input, Keybinds, Lock, Power, Screenshot, Sound, Theme, VisualContext, Voice,
     Wifi,
 };
 use crownui::prelude::{Cx, Runtime, Signal};
@@ -198,9 +198,10 @@ sections! {
     display: Display,
     sound: Sound,
     voice: Voice,
+    camera: Camera,
+    inference: Inference,
     input: Input,
     keybinds: Keybinds,
-    notifications: Notifications,
     power: Power,
     lock: Lock,
     theme: Theme,
@@ -247,7 +248,6 @@ mod tests {
             Sound::NAME,
             Input::NAME,
             Keybinds::NAME,
-            Notifications::NAME,
             Power::NAME,
             AppActions::NAME,
         ] {
