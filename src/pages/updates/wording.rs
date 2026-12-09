@@ -68,14 +68,11 @@ mod tests {
     fn a_kernel_update_names_the_restart_and_its_packages() -> Outcome {
         let next = release(
             RestartKind::Session,
-            Some((
-                RestartKind::Reboot,
-                &["linux-cachyos", "linux-cachyos-nvidia"],
-            )),
+            Some((RestartKind::Reboot, &["linux", "nvidia-utils"])),
         )?;
         assert_eq!(
             after_update_line(&next),
-            "After the update: Restart computer. It updates linux-cachyos, linux-cachyos-nvidia."
+            "After the update: Restart computer. It updates linux, nvidia-utils."
         );
         Ok(())
     }

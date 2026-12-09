@@ -351,12 +351,12 @@ fn populate_updates(cx: &mut Cx, store: Store) {
             notes: Some(NEXT_RELEASE_NOTES.to_owned()),
             new_packages: Vec::new(),
             download: DownloadStatus::Pending,
-            needed_restart: PackageName::try_from("linux-cachyos").ok().map(|package| {
-                RestartNeed {
+            needed_restart: PackageName::try_from("linux")
+                .ok()
+                .map(|package| RestartNeed {
                     kind: RestartKind::Reboot,
                     packages: vec![package],
-                }
-            }),
+                }),
         }),
         failure: Some(Failure {
             step: FailedStep::Apply(ApplyStep::PostUpdate),
