@@ -143,6 +143,17 @@ fn details_expand_and_collapse_inline() {
     assert!(!app.exists(role(Role::Button).name("Disconnect")));
 }
 
+#[test]
+fn appearance_has_three_shared_sliders() {
+    let mut app = window(ordinal_of("Appearance"), true);
+    app.settle();
+    assert_eq!(app.count(role(Role::Slider)), 3);
+    for label in ["Blur", "Transparency", "Frost"] {
+        assert!(app.exists(role(Role::Slider).name(label)));
+    }
+    assert!(app.exists(role(Role::Button).name("wallpaper-0")));
+}
+
 /// Thumbnails are GPU memory spent on a grid the user may rarely look at:
 /// leaving the picker hands every one back to the renderer.
 #[test]

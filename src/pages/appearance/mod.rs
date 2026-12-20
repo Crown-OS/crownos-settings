@@ -1,27 +1,33 @@
-//! The Appearance page: the theme, and the wallpaper picker.
+//! Theme, glass effects and wallpaper.
 
-mod edge_glow;
 mod gallery;
 
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crownos_config::schema::{AccentColor, appearance, glass};
+use crownos_config::schema::{AccentColor, Appearance, appearance};
 use crownui::kit::{
-    ButtonOptions, ButtonSize, ButtonVariant, StatusOptions, Tone, button, icons, status,
+    ButtonOptions, ButtonSize, ButtonVariant, SliderOptions, StatusOptions, Tone, button, icons,
+    status,
 };
 use crownui::prelude::{
-    AnyView, Cx, Listeners, Runtime, Signal, Styled, View, bind, hstack, spacer, vstack,
+    AnyView, Cx, Listeners, Runtime, Semantic, Signal, Styled, View, bind, hstack, spacer, vstack,
 };
 
-use crate::controls::{Options, choice, fraction_slider, switch};
+use crate::controls::{Options, choice, fraction_slider, stepped_slider, switch};
 use crate::layout::{
-    INLINE_GAP, optional, setting_row, setting_row_content, setting_row_desc, settings_card_titled,
-    settings_divider, value_text, when,
+    INLINE_GAP, optional, setting_row, setting_row_content, settings_card, settings_divider,
+    value_text, when,
 };
 use crate::net::wallpaper::WallpaperState;
 use crate::pages::{PageDescriptor, page};
 use crate::state::Store;
+use crate::util::bridge::bridge;
+
+/// Crownpositor limits the blur pyramid to eight passes.
+const MAX_BLUR_PASSES: u16 = 8;
+/// The shader adds grain to each color channel. Keep the change within ±5%.
+const MAX_FROST_PERCENT: f32 = 10.0;
 
 static ACCENTS: Options<AccentColor> = Options::new(&[
     ("Purple", AccentColor::Purple),
@@ -35,7 +41,7 @@ pub const PAGE: PageDescriptor = PageDescriptor {
     title: "Appearance",
     slug: "appearance",
     icon: icons::PALETTE,
-    keywords: &[],
+    keywords: &["blur", "transparency", "frost", "glass", "wallpaper"],
     build,
 };
 
@@ -43,69 +49,89 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
     page(
         &PAGE,
         (
-            settings_card_titled(
-                "Theme",
-                (
-                    setting_row("Dark mode", switch(cx, store, appearance::DarkMode)),
-                    settings_divider(),
-                    setting_row(
-                        "Accent color",
-                        choice(cx, store, appearance::Accent, &ACCENTS),
-                    ),
-                    settings_divider(),
-                    setting_row_desc(
-                        "Transparency",
-                        "Translucency of panels and menus",
-                        // Stored 0.0–1.0, presented 0–100.
-                        fraction_slider(cx, store, appearance::Transparency),
-                    ),
+            settings_card((
+                setting_row("Dark mode", switch(cx, store, appearance::DarkMode)),
+                settings_divider(),
+                setting_row(
+                    "Accent color",
+                    choice(cx, store, appearance::Accent, &ACCENTS),
                 ),
-            ),
-            desktop_card(store),
-            edge_glow::rim_card(cx, store, "Window glass", glass::Windows),
-            edge_glow::rim_card(cx, store, "Panel glass", glass::Panels),
-            edge_glow::rim_card(cx, store, "Menu glass", glass::Menus),
+                settings_divider(),
+                setting_row("Blur", blur_slider(cx, store)),
+                settings_divider(),
+                setting_row(
+                    "Transparency",
+                    fraction_slider(cx, store, appearance::Transparency).label("Transparency"),
+                ),
+                settings_divider(),
+                setting_row(
+                    "Frost",
+                    fraction_slider(cx, store, appearance::BlurNoise)
+                        .range(0.0, MAX_FROST_PERCENT)
+                        .label("Frost")
+                        .disabled(bind(move |runtime| !store.get(runtime, appearance::Blur))),
+                ),
+            )),
+            wallpaper_card(store),
         ),
     )
 }
 
-// --- MARK: The Desktop card ---
+fn blur_slider(cx: &mut Cx, store: Store) -> impl View + use<> {
+    let passes = bridge(
+        cx,
+        move |runtime| {
+            store.section(runtime, |appearance: &Appearance| {
+                if appearance.blur {
+                    f32::from(appearance.blur_passes.clamp(1, MAX_BLUR_PASSES))
+                } else {
+                    0.0
+                }
+            })
+        },
+        move |runtime, value| {
+            store.update(runtime, |appearance: &mut Appearance| {
+                appearance.blur = value > 0.0;
+                if appearance.blur {
+                    appearance.blur_passes = value as u16;
+                }
+            });
+        },
+    );
+    stepped_slider(passes, 0.0, f32::from(MAX_BLUR_PASSES), 1.0).label("Blur")
+}
 
-/// The wallpaper picker: a name row, any bad news, then the grid.
-fn desktop_card(store: Store) -> impl View {
+fn wallpaper_card(store: Store) -> impl View {
     let wallpaper = store.wallpaper;
-    settings_card_titled(
-        "Desktop",
-        (
-            setting_row(
-                "Wallpaper",
-                value_text(bind(move |runtime| {
-                    wallpaper_label(current_wallpaper(runtime, store).as_deref())
-                })),
-            ),
-            optional(
-                move |runtime| wallpaper.with(runtime, |wallpaper| wallpaper.error.clone()),
-                move |_, message| vstack((settings_divider(), error_row(wallpaper, message))),
-            ),
-            // A standing condition rather than a dismissible error, so it stays
-            // for as long as it is true. Picking still works — the choice lands
-            // in `appearance.ron` — hence the reassurance.
-            when(
-                move |runtime| wallpaper.with(runtime, |wallpaper| !wallpaper.online),
-                |_| {
-                    vstack((
-                        settings_divider(),
-                        setting_row_content(
-                            status("The wallpaper service is not reachable — picks are saved and apply when it returns")
-                                .tone(Tone::Warning),
-                        ),
-                    ))
-                },
-            ),
-            settings_divider(),
-            gallery::gallery(store),
+    settings_card((
+        setting_row(
+            "Wallpaper",
+            value_text(bind(move |runtime| {
+                wallpaper_label(current_wallpaper(runtime, store).as_deref())
+            })),
         ),
-    )
+        optional(
+            move |runtime| wallpaper.with(runtime, |wallpaper| wallpaper.error.clone()),
+            move |_, message| vstack((settings_divider(), error_row(wallpaper, message))),
+        ),
+        // A standing condition rather than a dismissible error, so it stays
+        // for as long as it is true. Picking still works — the choice lands
+        // in `appearance.ron` — hence the reassurance.
+        when(
+            move |runtime| wallpaper.with(runtime, |wallpaper| !wallpaper.online),
+            |_| {
+                vstack((
+                    settings_divider(),
+                    setting_row_content(
+                        status("The wallpaper service is not reachable — picks are saved and apply when it returns")
+                            .tone(Tone::Warning),
+                    ),
+                ))
+            },
+        ),
+        settings_divider(),
+        gallery::gallery(store),
+    ))
 }
 
 /// The path the selection marker belongs on: the daemon's word when it has
