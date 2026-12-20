@@ -5,6 +5,7 @@
 //! the daemon's socket. The page asks when it opens and after the switch changes. It does
 //! not poll, so the page costs nothing while it is closed.
 
+pub mod codex;
 mod status;
 
 use crownui::prelude::{Cx, Signal};

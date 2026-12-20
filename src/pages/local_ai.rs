@@ -1,10 +1,6 @@
-//! The Local AI page: AI models that run on this computer.
-//!
-//! Everything on it writes `inference.ron`. crownos-inferenced follows that file live: off,
-//! it stops every model. sujad follows it too and starts again with the chosen models, so
-//! the assistant model talks with the user and the expert model takes harder questions.
-//!
-//! The model lists and the status row are the daemon's own answer to `GET /v1/models`.
+//! Settings > Local AI controls Suja's base model and the local inference service.
+
+mod provider;
 
 use crownos_config::schema::inference;
 use crownui::kit::icons;
@@ -30,6 +26,9 @@ pub const PAGE: PageDescriptor = PageDescriptor {
         "model",
         "llm",
         "suja",
+        "codex",
+        "claude code",
+        "base model",
         "assistant",
         "expert",
         "inference",
@@ -62,7 +61,10 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
     let assistant = auto_name_choice(cx, store, inference::BaseModel, options, |_| {
         "First installed model".to_owned()
     })
-    .disabled(off());
+    .disabled(bind(move |runtime| {
+        !store.get(runtime, inference::Enabled)
+            || store.get(runtime, inference::Provider) != inference::SujaProvider::Automatic
+    }));
     let expert = auto_name_choice(cx, store, inference::ExpertModel, options, |_| {
         "None".to_owned()
     })
@@ -71,12 +73,13 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
     page(
         &PAGE,
         (
+            provider::card(cx, store),
             settings_card_titled(
                 "Local AI",
                 (
                     setting_row_desc(
                         RUN_LOCALLY,
-                        "Suja talks with a model on this computer. Off, Suja uses the models in its own settings",
+                        "With Suja default, turning this off restores the base model in suja.ron",
                         enabled,
                     ),
                     settings_divider(),
@@ -95,11 +98,11 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                 ),
             ),
             settings_card_titled(
-                "Models",
+                "Local models",
                 (
                     setting_row_desc(
                         "Assistant model",
-                        "The model Suja talks with. A small model answers fastest",
+                        "Used when the base model provider is Suja default",
                         assistant,
                     ),
                     settings_divider(),
