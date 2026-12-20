@@ -1,12 +1,15 @@
-//! How long Android stays up without a window, and which folders it sees.
-//! All three write `android.ron`, which crown-androidd follows live.
+//! How long Android stays up without a window. The choice writes
+//! `android.ron`, which crown-androidd follows live.
+//!
+//! The `share_downloads` and `share_pictures` keys have no switch yet: no
+//! part of Android reads them in this version.
 
 use crownos_config::schema::android;
 use crownui::kit::icons;
-use crownui::prelude::{Cx, Semantic, View};
+use crownui::prelude::{Cx, View};
 
-use crate::controls::{Options, choice, switch};
-use crate::layout::{glyph, setting_row_icon_desc, settings_card_titled, settings_divider};
+use crate::controls::{Options, choice};
+use crate::layout::{glyph, setting_row_icon_desc, settings_card_titled};
 use crate::state::Store;
 
 /// `idle_minutes` that keeps Android running until the session ends.
@@ -20,33 +23,14 @@ static IDLE_STOPS: Options<u32> = Options::new(&[
     ("Never", NEVER),
 ]);
 
-const SHARE_DOWNLOADS: &str = "Share Downloads";
-const SHARE_PICTURES: &str = "Share Pictures";
-
 pub fn card(cx: &mut Cx, store: Store) -> impl View + use<> {
     settings_card_titled(
         "While Android runs",
-        (
-            setting_row_icon_desc(
-                glyph(icons::TIMER),
-                "Stop when unused",
-                "Android apps can't ring alarms or notify you while Android is stopped",
-                choice(cx, store, android::IdleMinutes, &IDLE_STOPS),
-            ),
-            settings_divider(),
-            setting_row_icon_desc(
-                glyph(icons::DOWNLOAD),
-                SHARE_DOWNLOADS,
-                "Android apps can open and save files in Downloads",
-                switch(cx, store, android::ShareDownloads).label(SHARE_DOWNLOADS),
-            ),
-            settings_divider(),
-            setting_row_icon_desc(
-                glyph(icons::IMAGE),
-                SHARE_PICTURES,
-                "Android apps can see the photos in Pictures",
-                switch(cx, store, android::SharePictures).label(SHARE_PICTURES),
-            ),
+        setting_row_icon_desc(
+            glyph(icons::TIMER),
+            "Stop when unused",
+            "Android apps can't ring alarms or notify you while Android is stopped",
+            choice(cx, store, android::IdleMinutes, &IDLE_STOPS),
         ),
     )
 }

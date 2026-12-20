@@ -20,9 +20,18 @@ enum Wake {
 /// Returns only when the command channel closes, i.e. with the window.
 pub(super) async fn run(
     proxy: MessageProxy<AndroidEvent>,
+    commands: UnboundedReceiver<AndroidCommand>,
+) {
+    serve(Daemon::new(proxy.clone()), proxy, commands).await;
+}
+
+/// After each wake, the events that the client queued are sent on: a call
+/// reads the socket too, and the events it read wake nothing.
+async fn serve(
+    mut daemon: Daemon,
+    proxy: MessageProxy<AndroidEvent>,
     mut commands: UnboundedReceiver<AndroidCommand>,
 ) {
-    let mut daemon = Daemon::new(proxy.clone());
     loop {
         let wake = match daemon.client.as_mut() {
             Some(client) => tokio::select! {
@@ -46,9 +55,10 @@ pub(super) async fn run(
                 }
                 daemon.refresh().await;
             }
-            Wake::Inbound(Ok(())) => daemon.forward_events().await,
+            Wake::Inbound(Ok(())) => {}
             Wake::Inbound(Err(_)) => daemon.unreachable(),
         }
+        daemon.forward_events().await;
     }
 }
 
@@ -57,5 +67,49 @@ async fn wait_until(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => sleep_until(deadline).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use android_protocol::{RuntimeStatus, android};
+    use crownos_ipc::{Error as IpcError, PeerId, Server};
+    use tokio::sync::mpsc::unbounded_channel;
+    use tokio::time::timeout;
+
+    use super::*;
+    use crate::net::android::AndroidService;
+    use crate::net::android::fake_daemon::connect;
+
+    /// As crown-androidd does: the status change goes out before the reply,
+    /// and nothing follows it.
+    fn announce_then_reply(
+        server: &mut Server,
+        peer: PeerId,
+        request_id: u32,
+    ) -> Result<(), IpcError> {
+        server.emit(&android::RuntimeChanged {
+            status: RuntimeStatus::stopped(),
+        })?;
+        server.reply(peer, request_id, &[], Vec::new())
+    }
+
+    #[tokio::test]
+    async fn the_status_sent_during_stop_reaches_the_page() -> Result<(), IpcError> {
+        let client = connect("stop-status", announce_then_reply).await?;
+        let (events, mut page) = unbounded_channel();
+        let proxy = MessageProxy::from(events);
+        let mut daemon = Daemon::new(proxy.clone());
+        daemon.client = Some(client);
+        let (commands, command_receiver) = unbounded_channel();
+        tokio::spawn(serve(daemon, proxy, command_receiver));
+        let _ = commands.send(AndroidCommand::Stop);
+
+        let stopped = AndroidEvent::Service(AndroidService::Answered(RuntimeStatus::stopped()));
+        let event = timeout(Duration::from_secs(5), page.recv()).await;
+        assert_eq!(event.ok().flatten(), Some(stopped));
+        Ok(())
     }
 }

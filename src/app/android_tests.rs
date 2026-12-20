@@ -68,25 +68,15 @@ fn a_running_android_shows_its_windows_tier_and_storage() {
 }
 
 #[test]
-fn the_idle_choice_and_folder_switches_read_the_android_section() {
+fn the_idle_choice_reads_the_android_section_and_no_folder_is_offered() {
     let mut app = window(true, |_| {});
     assert!(
         app.exists(role(Role::ComboBox).name("After 5 minutes")),
         "{}",
         app.semantics_snapshot()
     );
-    assert_eq!(
-        app.find(role(Role::Switch).name("Share Downloads"))
-            .states
-            .checked,
-        Some(true)
-    );
-    assert_eq!(
-        app.find(role(Role::Switch).name("Share Pictures"))
-            .states
-            .checked,
-        Some(false)
-    );
+    assert!(!app.exists(role(Role::Switch).name("Share Downloads")));
+    assert!(!app.exists(role(Role::Switch).name("Share Pictures")));
 }
 
 #[test]

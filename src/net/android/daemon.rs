@@ -91,6 +91,7 @@ impl Daemon {
             self.say(AndroidEvent::Failed(format!(
                 "Android could not be stopped: {message}"
             )));
+            self.retry_if_disconnected();
         }
     }
 
@@ -105,6 +106,14 @@ impl Daemon {
             .flatten();
         self.registration_id_known = id.is_some();
         self.say(AndroidEvent::RegistrationId(id));
+        self.retry_if_disconnected();
+    }
+
+    /// A failed [`Self::request`] that lost the connection leaves no client.
+    fn retry_if_disconnected(&mut self) {
+        if self.client.is_none() {
+            self.unreachable();
+        }
     }
 
     /// One request, connecting first when there is no client. `Err` is the
@@ -141,18 +150,31 @@ impl Daemon {
         self.say(AndroidEvent::Service(service));
     }
 
-    /// Hand the page what the daemon pushed: the newest runtime status and
-    /// setup record. A setup that just finished changed `android.ron`, so the
-    /// disk is read again.
+    /// Hand the page what the daemon pushed and the client has queued: the
+    /// newest runtime status and setup record. Never waits for the socket, so
+    /// it also picks up the events that arrived during a call. A setup that
+    /// just finished changed `android.ron`, so the disk is read again.
     pub(super) async fn forward_events(&mut self) {
-        let Some(client) = self.client.as_mut() else {
-            return;
-        };
-        let inner = client.client_mut();
-        let runtime = std::iter::from_fn(|| inner.next_event::<android::RuntimeChanged>()).last();
-        let setup = std::iter::from_fn(|| inner.next_event::<android::SetupProgress>()).last();
-        let closed = inner.is_closed();
+        while let Some(client) = self.client.as_mut() {
+            let inner = client.client_mut();
+            let runtime =
+                std::iter::from_fn(|| inner.next_event::<android::RuntimeChanged>()).last();
+            let setup = std::iter::from_fn(|| inner.next_event::<android::SetupProgress>()).last();
+            if runtime.is_none() && setup.is_none() {
+                if inner.is_closed() {
+                    self.unreachable();
+                }
+                return;
+            }
+            self.forward(runtime, setup).await;
+        }
+    }
 
+    async fn forward(
+        &mut self,
+        runtime: Option<android::RuntimeChanged>,
+        setup: Option<android::SetupProgress>,
+    ) {
         if let Some(progress) = setup {
             let finished = progress.status.stage.is_final();
             self.say(AndroidEvent::Setup(Some(progress.status)));
@@ -169,9 +191,6 @@ impl Daemon {
                 self.ask_registration_id().await;
             }
         }
-        if closed {
-            self.unreachable();
-        }
     }
 }
 
@@ -181,4 +200,39 @@ async fn subscribed_client() -> Result<AsyncClient, IpcError> {
     client.subscribe::<android::RuntimeChanged>().await?;
     client.subscribe::<android::SetupProgress>().await?;
     Ok(client)
+}
+
+#[cfg(test)]
+mod tests {
+    use crownos_ipc::{Error as IpcError, PeerId, Server};
+    use tokio::sync::mpsc::unbounded_channel;
+
+    use super::*;
+    use crate::net::android::fake_daemon::connect;
+
+    fn hang_up(server: &mut Server, peer: PeerId, _request_id: u32) -> Result<(), IpcError> {
+        server.drop_peer(peer);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_connection_lost_during_stop_is_reported() -> Result<(), IpcError> {
+        let client = connect("stop-hang-up", hang_up).await?;
+        let (events, mut page) = unbounded_channel();
+        let mut daemon = Daemon::new(MessageProxy::from(events));
+        daemon.client = Some(client);
+
+        daemon.stop().await;
+        page.close();
+        let mut said = Vec::new();
+        while let Some(event) = page.recv().await {
+            said.push(event);
+        }
+        assert!(matches!(said.first(), Some(AndroidEvent::Failed(_))));
+        assert_eq!(
+            said.get(1),
+            Some(&AndroidEvent::Service(AndroidService::NotInstalled))
+        );
+        Ok(())
+    }
 }
