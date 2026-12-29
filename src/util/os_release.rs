@@ -20,7 +20,8 @@ pub fn installed_version_id() -> Option<&'static str> {
 
 fn version_id(text: &str) -> Option<&str> {
     text.lines()
-        .find_map(|line| line.strip_prefix(VERSION_ID))
+        .rev()
+        .find_map(|line| line.trim_start().strip_prefix(VERSION_ID))
         .map(|value| value.trim().trim_matches(['"', '\'']))
         .filter(|value| !value.is_empty())
 }
@@ -28,6 +29,13 @@ fn version_id(text: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_assignment_wins_even_when_it_clears_the_version() {
+        let text = "VERSION_ID=0.4.0\n# VERSION_ID=ignored\nVERSION_ID='0.5.0'\r\n";
+        assert_eq!(version_id(text), Some("0.5.0"));
+        assert_eq!(version_id(&format!("{text}VERSION_ID=\n")), None);
+    }
 
     #[test]
     fn reads_plain_and_quoted_values() {
