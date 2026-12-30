@@ -8,7 +8,7 @@
 //! Every change names its device by PipeWire `node.name`. A control made for
 //! one device thus never changes the one that takes over when it is unplugged.
 //!
-//! A change is on show as soon as the mixer accepts it. The next state that the
+//! Level and mute changes appear as soon as the mixer accepts them. The next state that the
 //! mixer publishes replaces it, whether the change took effect or not.
 //!
 //! Nothing here reads or writes `sound.ron`. Its fields stay in the schema for
@@ -127,7 +127,8 @@ impl MixerState {
                 Side::Output => AudioCommand::SetDefaultOutput(node_name.to_owned()),
                 Side::Input => AudioCommand::SetDefaultInput(node_name.to_owned()),
             };
-            self.change(side, command, |sound| sound.selected = place);
+            // Wait for PipeWire to supply the new default and its level together.
+            self.change(side, command, |_| {});
         }
     }
 
@@ -282,6 +283,19 @@ mod tests {
         assert_eq!(names(&before), names(&after));
         assert_eq!((before.selected, after.selected), (Some(0), Some(1)));
         assert_eq!(before.percent, 42.0, "whole percents");
+    }
+
+    #[test]
+    fn choosing_a_device_waits_for_its_level() {
+        let (sender, _commands) = crownos_audio::command_channel();
+        let mut mixer = MixerState::sending_to(sender);
+        mixer.snapshot.output = SoundSide::new(&[
+            device(1, "speakers", 20, true),
+            device(2, "hdmi", 10, false),
+        ]);
+        let before = mixer.snapshot.clone();
+        mixer.choose(Side::Output, "hdmi");
+        assert_eq!(mixer.snapshot, before);
     }
 
     #[test]

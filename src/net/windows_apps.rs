@@ -85,9 +85,16 @@ impl WindowsApps {
     }
 }
 
+pub fn helper_installed() -> bool {
+    Path::new(HELPER).is_file()
+}
+
 /// Asks for Windows apps support on or off, and returns where that left it:
 /// unchanged when the user dismisses the password prompt.
 pub async fn request(on: bool) -> WindowsApps {
+    if !helper_installed() {
+        return WindowsApps::current();
+    }
     let action = if on { "on" } else { "off" };
     let _ = tokio::task::spawn_blocking(move || run_as_admin(HELPER, &[action])).await;
     WindowsApps::current()

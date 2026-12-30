@@ -2,7 +2,7 @@
 //! from the system the capture runs on.
 
 use crownos_config::schema::lock::ClockKey;
-use crownos_config::schema::{LockBackground, appearance, bluetooth, input, lock};
+use crownos_config::schema::{DictationModel, LockBackground, appearance, bluetooth, input, lock};
 use crownplugin_model::SelectOption;
 use crownui::prelude::Cx;
 
@@ -35,6 +35,11 @@ pub fn neutral_settings(cx: &mut Cx, store: Store) {
     store.set(cx, lock::Background, LockBackground::Desktop);
     store.set(cx, bluetooth::Enabled, true);
     store.set(cx, input::DictationMicrophone, None);
+    store.set(
+        cx,
+        input::DictationModelKey,
+        DictationModel::NemotronSpeech06B,
+    );
     let mut look = store.get(cx, ClockKey);
     look.depth = false;
     store.set(cx, ClockKey, look);

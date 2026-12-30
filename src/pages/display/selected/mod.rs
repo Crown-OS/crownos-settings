@@ -55,7 +55,9 @@ fn selection(outputs: &OutputState) -> Option<Selection> {
         output_names: OutputNames::of(monitor),
         is_virtual: monitor.is_virtual(),
         hdr_capable: monitor.described().map(|info| info.hdr_capable),
-        brightness_control: monitor.brightness.map(|brightness| brightness.control),
+        brightness_control: outputs
+            .brightness(&name)
+            .map(|brightness| brightness.control),
         name,
     })
 }

@@ -504,6 +504,30 @@ fn the_microphone_picker_lists_pipewire_sources_by_description() {
     );
 }
 
+#[test]
+fn the_dictation_card_offers_nemotron_and_parakeet_models() {
+    let mut app = window(ordinal_of("Input"), true);
+    app.settle();
+
+    let model = app.find(role(Role::ComboBox).name("Speech model"));
+    assert_eq!(model.value.as_deref(), Some("Nemotron 0.6B (Default)"));
+    assert!(!model.states.disabled);
+    assert!(app.exists(text(
+        "Nemotron (default) punctuates and capitalizes English; Parakeet is lighter on CPU and outputs lowercase without punctuation"
+    )));
+
+    app.click(role(Role::ComboBox).name("Speech model"))
+        .settle();
+    app.click(role(Role::ListItem).name("Parakeet 120M (Lightweight)"))
+        .settle();
+    assert_eq!(
+        app.find(role(Role::ComboBox).name("Speech model"))
+            .value
+            .as_deref(),
+        Some("Parakeet 120M (Lightweight)")
+    );
+}
+
 /// Renders every page through Impeller's offscreen GLES target into
 /// `$CROWNSETTINGS_RENDER_DIR/<ordinal>.png` (and, with every backend
 /// populated, `<ordinal>-live.png`), for looking at.
@@ -688,6 +712,9 @@ fn system_updates_show_the_next_release_and_the_way_back() {
         "Highlights",
         "A new dock",
         "The update did not finish",
+        #[cfg(target_arch = "aarch64")]
+        "To go back, hold Space while the computer starts and choose the previous CrownOS 0.4.0 entry (crownos-rollback.efi).",
+        #[cfg(not(target_arch = "aarch64"))]
         "To go back, hold Space while the computer starts and choose Rollback to CrownOS 0.4.0.",
     ] {
         assert!(

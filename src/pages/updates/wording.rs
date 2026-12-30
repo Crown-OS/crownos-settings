@@ -24,6 +24,19 @@ pub fn rolled_back_title(rolled_back: &RolledBack) -> String {
     format!("You went back to {}", rolled_back.restored)
 }
 
+pub fn rollback_instructions(previous: &str, platform: &str) -> Option<String> {
+    let entry = match platform {
+        "arm64" | "snapdragon" | "aarch64" => {
+            format!("the previous CrownOS {previous} entry (crownos-rollback.efi)")
+        }
+        "x86_64" | "mac-intel" => format!("Rollback to CrownOS {previous}"),
+        _ => return None,
+    };
+    Some(format!(
+        "To go back, hold Space while the computer starts and choose {entry}."
+    ))
+}
+
 pub fn rolled_back_body(rolled_back: &RolledBack) -> String {
     format!(
         "The update to {} is held until you choose to try again.",
@@ -39,6 +52,22 @@ mod tests {
     };
 
     type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn rollback_names_the_entry_installed_by_each_boot_manager() {
+        for platform in ["arm64", "aarch64", "snapdragon"] {
+            assert!(rollback_instructions("0.4.1", platform).is_some_and(|line| line.contains("CrownOS 0.4.1 entry (crownos-rollback.efi)")));
+        }
+        for platform in ["x86_64", "mac-intel"] {
+            assert!(
+                rollback_instructions("0.4.1", platform)
+                    .is_some_and(|line| line.contains("Rollback to CrownOS 0.4.1"))
+            );
+        }
+        for platform in ["apple-silicon", "unknown"] {
+            assert_eq!(rollback_instructions("0.4.1", platform), None);
+        }
+    }
 
     fn release(
         restart: RestartKind,
