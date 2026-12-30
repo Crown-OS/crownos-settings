@@ -7,11 +7,13 @@
 //! the Keybinds page, with the other global shortcuts.
 //! crownpositor follows the same file live for the keyboard, mouse and trackpad.
 
-use crownos_config::schema::input;
+use crownos_config::schema::{DictationModel, input};
 use crownui::kit::{StatusOptions, Tone, icons, status};
 use crownui::prelude::{AnyView, Cx, Runtime, Semantic, View, bind, vstack};
 
-use crate::controls::{NamedOption, auto_name_choice, percent_slider, ranged_slider, switch};
+use crate::controls::{
+    NamedOption, Options, auto_name_choice, choice, percent_slider, ranged_slider, switch,
+};
 use crate::layout::{
     glyph, optional, setting_row_content, setting_row_desc, setting_row_icon, settings_card_titled,
     settings_divider,
@@ -27,6 +29,10 @@ pub const PAGE: PageDescriptor = PageDescriptor {
     icon: icons::MIC,
     keywords: &[
         "dictation",
+        "speech model",
+        "model",
+        "nemotron",
+        "parakeet",
         "microphone",
         "keyboard",
         "caps lock",
@@ -45,6 +51,14 @@ pub const PAGE: PageDescriptor = PageDescriptor {
 /// sit inside them.
 const REPEAT_DELAY_MS: (f32, f32, f32) = (100.0, 1000.0, 10.0);
 const REPEAT_RATE: (f32, f32, f32) = (5.0, 100.0, 1.0);
+
+static DICTATION_MODELS: Options<DictationModel> = Options::new(&[
+    ("Nemotron 0.6B (Default)", DictationModel::NemotronSpeech06B),
+    (
+        "Parakeet 120M (Lightweight)",
+        DictationModel::ParakeetRealtime120M,
+    ),
+]);
 
 fn build(cx: &mut Cx, store: Store) -> AnyView {
     // Everything below the switch configures a feature that is off, so it is
@@ -81,7 +95,7 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                     setting_row_desc(
                         "Dictation",
                         "Hold the dictation shortcut anywhere to speak, then release it to type what you said. Set the shortcut on the Keybinds page",
-                        switch(cx, store, input::DictationEnabled),
+                        switch(cx, store, input::DictationEnabled).label("Dictation"),
                     ),
                     settings_divider(),
                     setting_row_icon(glyph(icons::MIC), "Microphone source", microphone),
@@ -103,6 +117,14 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                                 "“{missing}” isn't connected — recording uses the default microphone until it is"
                             ))
                         },
+                    ),
+                    settings_divider(),
+                    setting_row_desc(
+                        "Speech model",
+                        "Nemotron (default) punctuates and capitalizes English; Parakeet is lighter on CPU and outputs lowercase without punctuation",
+                        choice(cx, store, input::DictationModelKey, &DICTATION_MODELS)
+                            .label("Speech model")
+                            .disabled(disabled()),
                     ),
                     settings_divider(),
                     setting_row_desc(
@@ -289,5 +311,54 @@ mod tests {
             None,
             "a machine that listed nothing reports nothing missing"
         );
+    }
+
+    #[test]
+    fn speech_model_selector_updates_store_and_disables_with_dictation() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use crowntest::{Role, TestApp, role, text};
+        use crownui::prelude::component;
+
+        let selected_model = Rc::new(Cell::new(DictationModel::NemotronSpeech06B));
+        let recorded = Rc::clone(&selected_model);
+
+        let mut app = TestApp::with_size(
+            component(move |cx| {
+                let store = Store::defaults(cx);
+                let recorded = Rc::clone(&recorded);
+                cx.effect(move |runtime| {
+                    recorded.set(store.get(runtime, input::DictationModelKey));
+                });
+                build(cx, store)
+            }),
+            800.0,
+            900.0,
+        );
+        app.settle();
+
+        let selector = || role(Role::ComboBox).name("Speech model");
+        assert_eq!(
+            app.find(selector()).value.as_deref(),
+            Some("Nemotron 0.6B (Default)")
+        );
+        assert!(app.exists(text(
+            "Nemotron (default) punctuates and capitalizes English; Parakeet is lighter on CPU and outputs lowercase without punctuation"
+        )));
+
+        app.click(selector()).settle();
+        app.click(role(Role::ListItem).name("Parakeet 120M (Lightweight)"))
+            .settle();
+
+        assert_eq!(selected_model.get(), DictationModel::ParakeetRealtime120M);
+        assert_eq!(
+            app.find(selector()).value.as_deref(),
+            Some("Parakeet 120M (Lightweight)")
+        );
+
+        app.click(role(Role::Switch).name("Dictation")).settle();
+        assert!(app.find(selector()).states.disabled);
+        assert_eq!(selected_model.get(), DictationModel::ParakeetRealtime120M);
     }
 }

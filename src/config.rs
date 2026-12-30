@@ -215,7 +215,7 @@ sections! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crownos_config::schema::wifi;
+    use crownos_config::schema::{DictationModel, input, wifi};
 
     /// Something that is definitely not RON, used to prove a write *didn't*
     /// happen: if the store had saved, this would be gone.
@@ -298,6 +298,30 @@ mod tests {
             std::fs::read(&wifi_path).ok().as_deref(),
             Some(SENTINEL),
             "a no-op set must not rewrite the file"
+        );
+
+        // --- dictation model round-trips through Settings and input.ron ----
+        assert_eq!(
+            settings.get(runtime, input::DictationModelKey),
+            DictationModel::NemotronSpeech06B
+        );
+        settings.set(
+            runtime,
+            input::DictationModelKey,
+            DictationModel::ParakeetRealtime120M,
+        );
+        assert_eq!(
+            settings.get(runtime, input::DictationModelKey),
+            DictationModel::ParakeetRealtime120M
+        );
+        persist::flush();
+        assert_eq!(
+            crownos_config::load::<Input>(Input::SECTION).dictation_model,
+            DictationModel::ParakeetRealtime120M
+        );
+        assert_eq!(
+            crownos_config::load::<Input>(Input::SECTION).dictation_gpu,
+            Input::default().dictation_gpu
         );
 
         // --- adopt takes a value that is already on disk, silently ---------
