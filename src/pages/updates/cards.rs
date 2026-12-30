@@ -11,7 +11,9 @@ use crownui::prelude::{
 use super::entrance::entering;
 use super::notes::notes_view;
 use super::verbs::{apply_label, power_refusal, refusal_reason, retry_command, verb_button};
-use super::wording::{after_update_line, rolled_back_body, rolled_back_title};
+use super::wording::{
+    after_update_line, rollback_instructions, rolled_back_body, rolled_back_title,
+};
 use crate::layout::{
     INLINE_GAP, body_text, headline, inline, nothing, paragraph, setting_row_content,
     setting_row_desc, settings_card, settings_divider, spread, when,
@@ -190,9 +192,9 @@ pub fn failure_card(
     (failure, retry, retry_label): (Failure, UpdatesCommand, &'static str),
 ) -> impl View {
     let rollback_hint = match failure.rollback {
-        Some(rollback) => setting_row_content(paragraph(format!(
-            "To go back, hold Space while the computer starts and choose Rollback to CrownOS {}.",
-            rollback.from
+        Some(rollback) => setting_row_content(paragraph(rollback_instructions(
+            &rollback.from.to_string(),
+            std::env::consts::ARCH,
         )))
         .boxed(),
         None => nothing().boxed(),

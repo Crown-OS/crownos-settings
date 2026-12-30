@@ -24,6 +24,14 @@ pub fn rolled_back_title(rolled_back: &RolledBack) -> String {
     format!("You went back to {}", rolled_back.restored)
 }
 
+pub fn rollback_instructions(previous: &str, architecture: &str) -> String {
+    let entry = match architecture {
+        "aarch64" => format!("the previous CrownOS {previous} entry (crownos-rollback.efi)"),
+        _ => format!("Rollback to CrownOS {previous}"),
+    };
+    format!("To go back, hold Space while the computer starts and choose {entry}.")
+}
+
 pub fn rolled_back_body(rolled_back: &RolledBack) -> String {
     format!(
         "The update to {} is held until you choose to try again.",
@@ -39,6 +47,15 @@ mod tests {
     };
 
     type Outcome = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn rollback_names_the_entry_installed_by_each_boot_manager() {
+        let arm = rollback_instructions("0.4.1", "aarch64");
+        assert!(arm.contains("crownos-rollback.efi"));
+        assert!(arm.contains("CrownOS 0.4.1"));
+        assert!(!arm.contains("Rollback to CrownOS"));
+        assert!(rollback_instructions("0.4.1", "x86_64").contains("Rollback to CrownOS 0.4.1"));
+    }
 
     fn release(
         restart: RestartKind,

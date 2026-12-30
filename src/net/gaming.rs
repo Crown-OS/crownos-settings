@@ -21,7 +21,7 @@ pub enum Gaming {
     Ready,
 }
 
-/// False on a system without crownos-base's gaming helper: then the packages
+/// False on a system without the platform's gaming helper: then the packages
 /// switch has nothing to run, so the page leaves it out.
 pub fn helper_installed() -> bool {
     Path::new(HELPER).exists()
