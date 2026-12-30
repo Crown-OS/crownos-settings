@@ -79,9 +79,12 @@ impl Microphones {
 /// Keeps `microphones` in step with the PipeWire graph for as long as the
 /// calling component lives.
 pub fn follow_microphones(cx: &mut Cx, microphones: Signal<Microphones>) {
-    follow_watch(cx, audio::sources(), microphones, |sources: &Vec<_>| {
-        Microphones::from_sources(sources)
-    });
+    follow_watch(
+        cx,
+        audio::sources(),
+        |sources| Microphones::from_sources(sources),
+        move |cx, present| microphones.set(cx, present),
+    );
 }
 
 #[cfg(test)]
