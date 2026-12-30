@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
-use crownlink_linux::ipc::proto::{self, DeviceId, DeviceInfo, Event};
+use crownlink_linux::client::{Backoff, LinkId, Resync, decode_event, hotspot_topic};
+use crownlink_linux::ipc::proto::{self, DeviceId, DeviceInfo, Event, Topic};
 use crownos_ipc::adapter::tokio::AsyncClient;
-use crownos_ipc::{Client, Error as IpcError, EventMsg, MethodMsg};
-use tokio::time::Instant;
+use crownos_ipc::{Error as IpcError, MethodMsg};
+use tokio::time::{Instant, timeout};
 
 use super::CrossDeviceEvent;
 use crate::util::worker::MessageProxy;
@@ -13,15 +14,22 @@ use crate::util::worker::MessageProxy;
 /// The first retry delay; each failure doubles it up to [`LONGEST_RETRY`].
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
+/// The daemon answers at once, or after a short exchange with a device.
+const PATIENCE: Duration = Duration::from_secs(30);
 
-pub(super) const NOT_RUNNING: &str = "CrownLink is not running.";
+const NOT_RUNNING: &str = "CrownLink is not running.";
+/// The request may have worked, so nobody sends it again; the list that a new
+/// connection starts with shows what came of it.
+const NO_ANSWER: &str = "CrownLink did not answer. Check the device before you try again.";
 
 /// Invariant: `client` being `None` always comes with a `retry_at`, so a
 /// missing daemon is a timer the worker's `select!` is already waiting on.
 pub(super) struct Daemon {
     pub(super) client: Option<AsyncClient>,
     pub(super) retry_at: Option<Instant>,
-    backoff: Duration,
+    connected_at: Option<Instant>,
+    backoff: Backoff,
+    resync: Resync,
     announced_offline: bool,
     proxy: MessageProxy<CrossDeviceEvent>,
 }
@@ -31,7 +39,9 @@ impl Daemon {
         Self {
             client: None,
             retry_at: Some(Instant::now()),
-            backoff: FIRST_RETRY,
+            connected_at: None,
+            backoff: Backoff::new(FIRST_RETRY, LONGEST_RETRY),
+            resync: Resync::default(),
             announced_offline: false,
             proxy,
         }
@@ -47,61 +57,90 @@ impl Daemon {
         }
     }
 
+    /// When to read the device list again, while there is a connection.
+    pub(super) fn resync_at(&self) -> Option<Instant> {
+        self.resync.due().map(Instant::from_std)
+    }
+
+    /// For a click that needs no device, which earns an immediate attempt
+    /// instead of the backoff's tail.
+    pub(super) async fn connect_now(&mut self) {
+        if self.client.is_none() {
+            self.connect().await;
+        }
+    }
+
     async fn connect(&mut self) {
         self.retry_at = None;
-        match subscribed_client().await {
-            Ok((client, devices)) => {
+        let connected = timeout(PATIENCE, subscribed_client()).await;
+        match connected {
+            Ok(Ok((client, devices))) => {
                 self.client = Some(client);
-                self.backoff = FIRST_RETRY;
+                self.connected_at = Some(Instant::now());
+                self.resync = Resync::default();
                 self.announced_offline = false;
                 self.say(CrossDeviceEvent::Online);
                 self.say(CrossDeviceEvent::Daemon(Event::DevicesChanged(
                     proto::DevicesChanged { devices },
                 )));
             }
-            Err(_) => self.lost(),
+            _ => self.lost(),
         }
     }
 
     /// Drop the client, arm the retry with backoff, say so once per outage.
     pub(super) fn lost(&mut self) {
         self.client = None;
-        self.retry_at = Some(Instant::now() + self.backoff);
-        self.backoff = (self.backoff * 2).min(LONGEST_RETRY);
+        self.resync = Resync::default();
+        let held = self
+            .connected_at
+            .take()
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        self.retry_at = Some(Instant::now() + self.backoff.pause_after(held));
         if !self.announced_offline {
             self.announced_offline = true;
             self.say(CrossDeviceEvent::Offline);
         }
     }
 
-    /// One request, with every failure reported in words: a click while
-    /// disconnected earns an immediate reconnect instead of the backoff's tail.
+    /// One request of the user's, with every failure reported in words. It
+    /// never connects: a request that finds no connection was made from a
+    /// stale page, and is not carried over to the next one.
     pub(super) async fn call<M>(&mut self, request: &M, failure: &str) -> Option<M::Reply>
     where
         M: MethodMsg<Args = M>,
     {
-        if self.client.is_none() {
-            self.connect().await;
-        }
-        let Some(client) = self.client.as_mut() else {
-            self.say(CrossDeviceEvent::Error(NOT_RUNNING.to_owned()));
-            return None;
+        let error = match self.exchange(request).await {
+            Ok(reply) => return Some(reply),
+            Err(IpcError::Remote(refusal)) => format!("{failure}: {}", refusal.message),
+            Err(IpcError::Timeout) => NO_ANSWER.to_owned(),
+            Err(_) => NOT_RUNNING.to_owned(),
         };
-        match client.call::<M>(request, Vec::new()).await {
-            Ok(reply) => Some(reply),
-            Err(IpcError::Remote(refusal)) => {
-                self.say(CrossDeviceEvent::Error(format!(
-                    "{failure}: {}",
-                    refusal.message
-                )));
-                None
-            }
-            Err(_) => {
-                self.lost();
-                self.say(CrossDeviceEvent::Error(NOT_RUNNING.to_owned()));
-                None
-            }
+        self.say(CrossDeviceEvent::Error(error));
+        None
+    }
+
+    /// One read for the page's own upkeep, which fails in silence.
+    async fn read<M>(&mut self, request: &M) -> Option<M::Reply>
+    where
+        M: MethodMsg<Args = M>,
+    {
+        self.exchange(request).await.ok()
+    }
+
+    /// One round trip. A connection that breaks or stays silent is lost.
+    async fn exchange<M>(&mut self, request: &M) -> Result<M::Reply, IpcError>
+    where
+        M: MethodMsg<Args = M>,
+    {
+        let client = self.client.as_mut().ok_or(IpcError::Disconnected)?;
+        let outcome = timeout(PATIENCE, client.call::<M>(request, Vec::new()))
+            .await
+            .unwrap_or(Err(IpcError::Timeout));
+        if !matches!(outcome, Ok(_) | Err(IpcError::Remote(_))) {
+            self.lost();
         }
+        outcome
     }
 
     /// Fire-and-forget, and skipped while disconnected: a daemon that went
@@ -118,56 +157,57 @@ impl Daemon {
         }
     }
 
-    pub(super) async fn refresh_devices(&mut self) {
-        if let Some(devices) = self
-            .call(&proto::devices {}, "Could not list devices")
-            .await
-        {
+    pub(super) async fn read_devices(&mut self) {
+        if let Some(devices) = self.read(&proto::devices {}).await {
             self.say(CrossDeviceEvent::Daemon(Event::DevicesChanged(
                 proto::DevicesChanged { devices },
             )));
         }
     }
 
-    pub(super) async fn refresh_features(&mut self, id: DeviceId) {
-        if let Some(allowed) = self
-            .call(
-                &proto::features { id },
-                "Could not read the device's features",
-            )
-            .await
-        {
+    /// Read everything the page shows again, in case an event was dropped
+    /// without a trace.
+    pub(super) async fn resync(&mut self) {
+        self.resync.start();
+        if let Some(devices) = self.read(&proto::devices {}).await {
+            self.say(CrossDeviceEvent::Reread(devices));
+        }
+    }
+
+    pub(super) async fn read_features(&mut self, id: DeviceId) {
+        if let Some(allowed) = self.read(&proto::features { id }).await {
             self.say(CrossDeviceEvent::Features { id, allowed });
         }
     }
 
-    /// Hand every queued push to the page, and notice a closed socket.
+    pub(super) async fn read_hotspot(&mut self, link: LinkId) {
+        let topic = proto::state {
+            id: link.device(),
+            topic: Topic::Hotspot,
+        };
+        if let Some(document) = self.read(&topic).await {
+            self.say(CrossDeviceEvent::Hotspot {
+                link,
+                enabled: hotspot_topic(document.as_deref()),
+            });
+        }
+    }
+
+    /// Hand every queued push to the page in the order it was sent, and
+    /// notice a closed socket.
     pub(super) fn forward_events(&mut self) {
         let Some(client) = self.client.as_mut() else {
             return;
         };
-        let inner = client.client_mut();
-        forward(inner, &self.proxy, Event::DevicesChanged);
-        forward(inner, &self.proxy, Event::DeviceConnected);
-        forward(inner, &self.proxy, Event::FeatureChanged);
-        forward(inner, &self.proxy, Event::FeatureFailed);
-        forward(inner, &self.proxy, Event::BatteryChanged);
-        forward(inner, &self.proxy, Event::HotspotChanged);
-        forward(inner, &self.proxy, Event::PairingRequest);
-        forward(inner, &self.proxy, Event::PairingResult);
-        if inner.is_closed() {
+        while let Some(message) = client.client_mut().next_event_raw() {
+            self.resync.heard_event(std::time::Instant::now());
+            if let Some(event) = decode_event(&message) {
+                let _ = self.proxy.message(CrossDeviceEvent::Daemon(event));
+            }
+        }
+        if client.client().is_closed() {
             self.lost();
         }
-    }
-}
-
-fn forward<E: EventMsg>(
-    client: &mut Client,
-    proxy: &MessageProxy<CrossDeviceEvent>,
-    wrap: fn(E) -> Event,
-) {
-    while let Some(event) = client.next_event::<E>() {
-        let _ = proxy.message(CrossDeviceEvent::Daemon(wrap(event)));
     }
 }
 

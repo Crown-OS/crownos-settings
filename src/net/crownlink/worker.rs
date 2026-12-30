@@ -21,6 +21,7 @@ enum Wake {
     Command(Option<CrossDeviceCommand>),
     Inbound(Result<(), IpcError>),
     Retry,
+    Resync,
     Tick,
 }
 
@@ -38,10 +39,12 @@ pub(super) async fn run(
     loop {
         daemon.reconnect_when_due().await;
 
+        let resync_at = daemon.resync_at();
         let wake = match daemon.client.as_mut() {
             Some(client) => tokio::select! {
                 command = commands.recv() => Wake::Command(command),
                 inbound = client.pump() => Wake::Inbound(inbound),
+                () = wait_until(resync_at) => Wake::Resync,
                 () = wait_until(countdown.next_tick) => Wake::Tick,
             },
             None => tokio::select! {
@@ -56,6 +59,7 @@ pub(super) async fn run(
             Wake::Command(Some(command)) => execute(&mut daemon, &mut countdown, command).await,
             Wake::Inbound(Err(_)) => daemon.lost(),
             Wake::Inbound(Ok(())) | Wake::Retry => {}
+            Wake::Resync => daemon.resync().await,
             Wake::Tick => countdown.tick(&daemon),
         }
         daemon.forward_events();
@@ -65,6 +69,7 @@ pub(super) async fn run(
 async fn execute(daemon: &mut Daemon, countdown: &mut Countdown, command: CrossDeviceCommand) {
     match command {
         CrossDeviceCommand::BeginPairing => {
+            daemon.connect_now().await;
             let Some(offer) = daemon
                 .call(&proto::pairing_begin {}, "Could not start pairing")
                 .await
@@ -102,7 +107,7 @@ async fn execute(daemon: &mut Daemon, countdown: &mut Countdown, command: CrossD
                 .await
                 .is_some()
             {
-                daemon.refresh_devices().await;
+                daemon.read_devices().await;
             }
         }
         CrossDeviceCommand::SetFeature {
@@ -120,16 +125,22 @@ async fn execute(daemon: &mut Daemon, countdown: &mut Countdown, command: CrossD
                     "Could not change the feature",
                 )
                 .await;
-            daemon.refresh_features(id).await;
+            daemon.read_features(id).await;
         }
-        CrossDeviceCommand::SetHotspot { id, enabled } => {
-            daemon
+        CrossDeviceCommand::SetHotspot { link, enabled } => {
+            let id = link.device();
+            let switched = daemon
                 .call(
                     &proto::set_hotspot { id, enabled },
                     "Could not switch the hotspot",
                 )
                 .await;
+            if switched.is_none() {
+                daemon.read_hotspot(link).await;
+            }
         }
+        CrossDeviceCommand::ReadHotspot(link) => daemon.read_hotspot(link).await,
+        CrossDeviceCommand::ReadDevices => daemon.read_devices().await,
         CrossDeviceCommand::SetUnicursorEdge { id, edge } => {
             daemon
                 .call(
