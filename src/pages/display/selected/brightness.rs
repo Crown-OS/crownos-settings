@@ -21,8 +21,7 @@ pub fn row(
         move |runtime| {
             outputs.with(runtime, |outputs| {
                 outputs
-                    .monitor(&reading)
-                    .and_then(|monitor| monitor.brightness)
+                    .brightness(&reading)
                     .map_or(PERCENT, |Brightness { level, .. }| level * PERCENT)
             })
         },
