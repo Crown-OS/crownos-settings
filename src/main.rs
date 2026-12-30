@@ -33,7 +33,11 @@ use anyhow::{Result, bail};
 
 fn main() -> Result<()> {
     let plugin = plugin_argument(std::env::args().skip(1))?;
-    let page = page_argument(std::env::args().skip(1)).and_then(|link| pages::ordinal_of(&link));
+    let page = page_argument(std::env::args().skip(1))
+        .map(|link| {
+            pages::ordinal_of(&link).ok_or_else(|| anyhow::anyhow!("Unknown Settings page: {link}"))
+        })
+        .transpose()?;
     let result = crownui::run(app::root(plugin, page), app::window_config());
 
     // The window is gone, so nothing is going to change again — but a write
