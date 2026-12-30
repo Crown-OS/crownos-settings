@@ -486,6 +486,9 @@ fn system_updates_show_the_next_release_and_the_way_back() {
         "Highlights",
         "A new dock",
         "The update did not finish",
+        #[cfg(target_arch = "aarch64")]
+        "To go back, hold Space while the computer starts and choose the previous CrownOS 0.4.0 entry (crownos-rollback.efi).",
+        #[cfg(not(target_arch = "aarch64"))]
         "To go back, hold Space while the computer starts and choose Rollback to CrownOS 0.4.0.",
     ] {
         assert!(
