@@ -191,12 +191,18 @@ pub fn failure_card(
     updates: Signal<UpdatesState>,
     (failure, retry, retry_label): (Failure, UpdatesCommand, &'static str),
 ) -> impl View {
-    let rollback_hint = match failure.rollback {
-        Some(rollback) => setting_row_content(paragraph(rollback_instructions(
+    let instructions = failure.rollback.and_then(|rollback| {
+        let platform = std::fs::read_to_string("/usr/lib/crownos/platform").ok();
+        rollback_instructions(
             &rollback.from.to_string(),
-            std::env::consts::ARCH,
-        )))
-        .boxed(),
+            platform
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or(std::env::consts::ARCH),
+        )
+    });
+    let rollback_hint = match instructions {
+        Some(text) => setting_row_content(paragraph(text)).boxed(),
         None => nothing().boxed(),
     };
     settings_card((
