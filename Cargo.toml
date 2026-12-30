@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+crownos-actions-client = { path = "../crownos-actions/crates/client" }
+crownos-actions-core = { path = "../crownos-actions/crates/core" }
+crownos-actions-provider = { path = "../crownos-actions/crates/provider" }
 anyhow = "1"
 # Only to list microphones for the Input page — no stream is ever opened here.
 # CrownUI's audio crate names them by PipeWire node name, which is what

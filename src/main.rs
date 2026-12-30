@@ -19,6 +19,7 @@
 //! to [`pages::GROUPS`]; adding a config *section* means one line in the
 //! `sections!` invocation in [`config`].
 
+mod activation;
 mod app;
 mod config;
 mod controls;
@@ -38,7 +39,23 @@ fn main() -> Result<()> {
             pages::ordinal_of(&link).ok_or_else(|| anyhow::anyhow!("Unknown Settings page: {link}"))
         })
         .transpose()?;
-    let result = crownui::run(app::root(plugin, page), app::window_config());
+    let requests = if plugin.is_none() {
+        let target = page
+            .and_then(|ordinal| pages::all_pages().nth(ordinal))
+            .and_then(|entry| crownos_actions_core::settings::Page::parse(entry.slug));
+        match activation::start(target)? {
+            activation::Startup::Forwarded => return Ok(()),
+            activation::Startup::Window(server) => server.map(activation::serve).transpose()?,
+        }
+    } else {
+        None
+    };
+    let content = app::root(plugin, page, move |cx, navigation| {
+        if let Some(requests) = requests {
+            activation::follow(cx, navigation, requests);
+        }
+    });
+    let result = crownui::run(content, app::window_config());
 
     // The window is gone, so nothing is going to change again — but a write
     // debounced moments before it closed is still owed to the user.

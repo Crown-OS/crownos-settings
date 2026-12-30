@@ -814,6 +814,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "crownos-actions-client"
+version = "0.1.0"
+dependencies = [
+ "crownos-actions-core",
+ "crownos-ipc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "crownos-actions-core"
+version = "0.1.0"
+dependencies = [
+ "crownos-ipc",
+ "serde",
+]
+
+[[package]]
+name = "crownos-actions-provider"
+version = "0.1.0"
+dependencies = [
+ "crownos-actions-core",
+ "crownos-ipc",
+]
+
+[[package]]
 name = "crownos-android-protocol"
 version = "0.1.0"
 dependencies = [
@@ -934,6 +959,9 @@ dependencies = [
  "crownconfig",
  "crownlink-linux",
  "crownos-accounts",
+ "crownos-actions-client",
+ "crownos-actions-core",
+ "crownos-actions-provider",
  "crownos-android-protocol",
  "crownos-android-setup-state",
  "crownos-config",
