@@ -10,6 +10,7 @@ use crate::net::audio::{Microphone, Microphones};
 use crate::net::crownlink::{
     Battery, Device, DeviceClass, DeviceId, DeviceInfo, Feature, FeatureSet, Link, LinkKind,
 };
+use crate::net::mixer::{MixerSnapshot, SoundDevice, SoundSide};
 use crate::net::outputs::{Brightness, BrightnessControl, InfoState, Mode, Monitor, Transform};
 use crate::net::plugins::{
     CapabilityInfo, Decision, EntityInfo, EntityStatus, Field, Kind, Level, Link as PluginsLink,
@@ -155,6 +156,9 @@ pub(super) fn populate(cx: &mut Cx, store: Store) {
         }];
     });
     populate_plugins(cx, store);
+    store
+        .mixer
+        .update(cx, |mixer| mixer.snapshot = sample_mixer());
     populate_voice(cx, store);
     populate_updates(cx, store);
     populate_android(cx, store);
@@ -183,6 +187,38 @@ pub(super) fn populate_android(cx: &mut Cx, store: Store) {
             data_bytes: Some(212_000_000),
         };
     });
+}
+
+pub(super) fn sample_mixer() -> MixerSnapshot {
+    let sound = |devices: &[(&str, &str)], percent| SoundSide {
+        devices: devices
+            .iter()
+            .map(|(node_name, description)| SoundDevice {
+                node_name: (*node_name).to_owned(),
+                description: (*description).to_owned(),
+            })
+            .collect(),
+        selected: Some(0),
+        percent,
+        muted: false,
+    };
+    MixerSnapshot {
+        problem: None,
+        output: sound(
+            &[
+                ("alsa_output.pci-analog", "Built-in Speakers"),
+                ("bluez_output.headphones", "Bluetooth Headphones"),
+            ],
+            45.0,
+        ),
+        input: sound(
+            &[
+                ("alsa_input.pci-analog", "Built-in Microphone"),
+                ("alsa_input.usb-yeti", "Yeti Stereo Microphone"),
+            ],
+            70.0,
+        ),
+    }
 }
 
 fn populate_voice(cx: &mut Cx, store: Store) {

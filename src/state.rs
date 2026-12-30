@@ -31,6 +31,7 @@ use crate::net::android::{AndroidState, android_worker};
 use crate::net::audio::{Microphones, follow_microphones};
 use crate::net::crownlink::{CrossDeviceState, crownlink_worker};
 use crate::net::inference::{InferenceState, inference_worker};
+use crate::net::mixer::{MixerState, follow_mixer};
 use crate::net::outputs::{Monitor, OutputState, output_worker};
 use crate::net::plugins::{PluginsState, plugins_worker};
 use crate::net::power::{PowerState, power_worker};
@@ -62,6 +63,8 @@ pub struct Store {
     /// The microphones in the PipeWire graph, followed as they come and go;
     /// see [`crate::net::audio`] for why that needs no worker.
     pub microphones: Signal<Microphones>,
+    /// The PipeWire outputs and inputs, their volumes and the defaults.
+    pub mixer: Signal<MixerState>,
     /// crown-voiced, as far as the Voice page's status row is concerned.
     pub voice: Signal<VoiceState>,
     /// crownos-inferenced: the models the Local AI page offers and the ones it runs.
@@ -98,6 +101,7 @@ impl Store {
             plugins: runtime.signal(PluginsState::default()),
             power: runtime.signal(PowerState::default()),
             microphones: runtime.signal(Microphones::default()),
+            mixer: runtime.signal(MixerState::default()),
             voice: runtime.signal(VoiceState::default()),
             inference: runtime.signal(InferenceState::default()),
             updates: runtime.signal(UpdatesState::default()),
@@ -110,6 +114,7 @@ impl Store {
     pub fn start(self, cx: &mut Cx) {
         self.config.watch(cx);
         follow_microphones(cx, self.microphones);
+        follow_mixer(cx, self.mixer);
         wifi_worker(cx, self.wifi, move |cx, event| self.mirror_wifi(cx, event));
         wallpaper_worker(cx, self.wallpaper, move |cx, event| {
             self.mirror_wallpaper(cx, event);
