@@ -221,16 +221,26 @@ mod tests {
     /// happen: if the store had saved, this would be gone.
     const SENTINEL: &[u8] = b"not RON, and must survive";
 
-    /// One test function, because `CROWN_CONFIG_DIR` is process-global and cargo
-    /// runs test functions on parallel threads.
+    /// Keep queued writes from other UI tests out of this process's config.
     #[test]
-    fn settings_read_write_and_skip_no_op_saves() {
-        let dir = std::env::temp_dir().join(format!("crownsettings-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create temp config dir");
-        // SAFETY: single-threaded section of a single test function; no other
-        // test in this binary touches the environment.
-        unsafe { std::env::set_var(crownos_config::CONFIG_DIR_ENV, &dir) };
+    fn settings_read_write_and_skip_no_op_saves() -> anyhow::Result<()> {
+        const CHILD: &str = "CROWN_SETTINGS_CONFIG_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let directory =
+                std::env::temp_dir().join(format!("crownsettings-test-{}", std::process::id()));
+            std::fs::create_dir(&directory)?;
+            let result = std::process::Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "config::tests::settings_read_write_and_skip_no_op_saves",
+                ])
+                .env(CHILD, "1")
+                .env(crownos_config::CONFIG_DIR_ENV, &directory)
+                .status();
+            std::fs::remove_dir_all(directory)?;
+            anyhow::ensure!(result?.success(), "isolated settings test failed");
+            return Ok(());
+        }
 
         let wifi_path = crownos_config::path_for(Wifi::NAME);
         let mut runtime = Runtime::new();
@@ -291,7 +301,7 @@ mod tests {
 
         // --- a key write that changes nothing doesn't touch the file -------
         persist::flush();
-        std::fs::write(&wifi_path, SENTINEL).expect("plant sentinel");
+        std::fs::write(&wifi_path, SENTINEL)?;
         settings.set(runtime, wifi::Enabled, true);
         persist::flush();
         assert_eq!(
@@ -354,8 +364,6 @@ mod tests {
             "editing one section must not disturb another"
         );
 
-        // SAFETY: as above.
-        unsafe { std::env::remove_var(crownos_config::CONFIG_DIR_ENV) };
-        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

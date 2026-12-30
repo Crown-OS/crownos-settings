@@ -5,7 +5,7 @@ use std::time::Duration;
 use crownui::kit::{icons, toggle};
 use crownui::prelude::{AnyView, Cx, Signal, bind};
 
-use crate::layout::{setting_row_desc, settings_card};
+use crate::layout::{nothing, setting_row_desc, settings_card};
 use crate::net::windows_apps::{self, InstallFailure, WindowsApps};
 use crate::pages::{PageDescriptor, page};
 use crate::state::Store;
@@ -25,6 +25,16 @@ pub const PAGE: PageDescriptor = PageDescriptor {
 };
 
 fn build(cx: &mut Cx, _store: Store) -> AnyView {
+    if !windows_apps::helper_installed() {
+        return page(
+            &PAGE,
+            (settings_card((setting_row_desc(
+                "Windows apps support",
+                "Windows apps are unavailable on this installation.",
+                nothing(),
+            ),)),),
+        );
+    }
     let status = cx.signal(WindowsApps::current());
     let requests = mailbox(cx, move |cx, on: bool| {
         cx.spawn(windows_apps::request(on), move |cx, now| {
