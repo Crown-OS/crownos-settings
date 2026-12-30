@@ -48,36 +48,6 @@ pub fn field_choice<T: Copy + PartialEq + 'static>(
     select(labels, selected)
 }
 
-/// A select over a fixed list of names, bound to an `Option<String>` key:
-/// the label *is* the value, and "not configured" shows as nothing selected.
-pub fn name_choice<K>(
-    cx: &mut Cx,
-    store: Store,
-    key: K,
-    names: &'static [&'static str],
-) -> Element<SelectKind>
-where
-    K: Key<Value = Option<String>>,
-    K::Section: Section,
-{
-    let labels = cx.signal(names.iter().map(|name| (*name).to_owned()).collect());
-    let selected = bridge(
-        cx,
-        move |runtime| {
-            let current = store.get(runtime, key);
-            current
-                .as_deref()
-                .and_then(|current| names.iter().position(|name| *name == current))
-        },
-        move |runtime, index: Option<usize>| {
-            if let Some(name) = index.and_then(|index| names.get(index)) {
-                store.set(runtime, key, Some((*name).to_owned()));
-            }
-        },
-    );
-    select(labels, selected)
-}
-
 /// One choice discovered at runtime: the name a key stores, and the label
 /// its row shows.
 #[derive(Debug, Clone, PartialEq)]

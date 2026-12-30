@@ -1,15 +1,13 @@
 //! What the Cross-device page reads, and the pure folding of daemon events
 //! into it.
 
+use crownlink_linux::client::{DeviceStatus, Gained, Roster, Update};
 use crownlink_linux::ipc::proto::{self, Event};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::util::qr::QrMatrix;
 
-use super::{
-    CrossDeviceCommand, CrossDeviceEvent, DeviceId, DeviceInfo, Edge, Feature, FeatureSet,
-    FeatureState,
-};
+use super::{CrossDeviceCommand, CrossDeviceEvent, DeviceId, DeviceInfo, Edge, Feature};
 
 /// Used when a pairing finishes for a device that never named itself.
 const UNNAMED_DEVICE: &str = "your device";
@@ -24,24 +22,14 @@ pub enum Link {
     Offline,
 }
 
-/// One device, plus the two facts the daemon pushes but never lists.
+/// One device without anything stale, plus the two facts the daemon never lists.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Device {
     pub info: DeviceInfo,
-    /// `None` until a [`proto::HotspotChanged`] arrives or the user toggles it.
+    /// `None` until the device says, on this connection, or the user toggles it.
     pub hotspot: Option<bool>,
     /// The edge last chosen in this session; the schema has no getter.
     pub unicursor_edge: Option<Edge>,
-}
-
-impl Device {
-    fn new(info: DeviceInfo) -> Self {
-        Self {
-            info,
-            hotspot: None,
-            unicursor_edge: None,
-        }
-    }
 }
 
 /// The QR invitation on screen, encoded once when it arrives.
@@ -94,6 +82,8 @@ pub struct CrossDeviceState {
     /// Set once, when the worker is first built.
     sender: Option<UnboundedSender<CrossDeviceCommand>>,
     pub link: Link,
+    /// What the daemon said, which `devices` is drawn from.
+    roster: Roster,
     /// Every device the daemon listed, paired or merely nearby.
     pub devices: Vec<Device>,
     /// `Some` while the pairing flow is on screen.
@@ -190,16 +180,18 @@ impl CrossDeviceState {
         self.send(CrossDeviceCommand::Forget(id));
     }
 
-    /// Flip a feature at once; the worker's feature refresh corrects it if the
-    /// daemon disagrees.
+    /// Flip a feature at once; the worker reads the allowed features back,
+    /// which corrects it if the daemon disagrees.
     pub fn set_feature(&mut self, id: DeviceId, feature: Feature, enabled: bool) {
-        if let Some(device) = self.device_mut(id) {
-            let state = if enabled {
-                FeatureState::Enabled
+        if let Some(status) = self.roster.device(id) {
+            let allowed = status.info().features;
+            let allowed = if enabled {
+                allowed.with(feature)
             } else {
-                FeatureState::Disabled
+                allowed.without(feature)
             };
-            apply_feature_state(&mut device.info, feature, state);
+            let update = self.roster.set_allowed(id, allowed);
+            self.follow(update);
         }
         self.send(CrossDeviceCommand::SetFeature {
             id,
@@ -208,11 +200,15 @@ impl CrossDeviceState {
         });
     }
 
+    /// Flip the hotspot of a linked device at once; the worker reads it back
+    /// if the device refuses.
     pub fn set_hotspot(&mut self, id: DeviceId, enabled: bool) {
-        if let Some(device) = self.device_mut(id) {
-            device.hotspot = Some(enabled);
-        }
-        self.send(CrossDeviceCommand::SetHotspot { id, enabled });
+        let Some(link) = self.roster.device(id).and_then(DeviceStatus::link) else {
+            return;
+        };
+        let update = self.roster.set_hotspot(link, Some(enabled));
+        self.follow(update);
+        self.send(CrossDeviceCommand::SetHotspot { link, enabled });
     }
 
     pub fn set_unicursor_edge(&mut self, id: DeviceId, edge: Edge) {
@@ -233,16 +229,25 @@ impl CrossDeviceState {
             CrossDeviceEvent::Online => self.link = Link::Online,
             CrossDeviceEvent::Offline => {
                 self.link = Link::Offline;
-                self.devices = Vec::new();
+                self.roster.adopt(Vec::new());
+                self.project();
                 self.pairing = None;
                 self.close();
             }
             CrossDeviceEvent::Daemon(event) => self.apply_daemon(event),
+            CrossDeviceEvent::Reread(devices) => {
+                self.roster.adopt(devices);
+                self.project();
+                let shared = self.roster.everything_shared().collect();
+                self.read(shared);
+            }
             CrossDeviceEvent::Features { id, allowed } => {
-                if let Some(device) = self.device_mut(id) {
-                    device.info.features = allowed;
-                    device.info.active = restrict(device.info.active, allowed);
-                }
+                let update = self.roster.set_allowed(id, allowed);
+                self.follow(update);
+            }
+            CrossDeviceEvent::Hotspot { link, enabled } => {
+                let update = self.roster.set_hotspot(link, enabled);
+                self.follow(update);
             }
             CrossDeviceEvent::PairingInvite(invite) => {
                 if let Some(session) = self.pairing.as_mut() {
@@ -255,20 +260,9 @@ impl CrossDeviceState {
     }
 
     fn apply_daemon(&mut self, event: Event) {
+        let update = self.roster.apply(&event);
+        self.follow(update);
         match event {
-            Event::DevicesChanged(proto::DevicesChanged { devices }) => {
-                self.replace_devices(devices)
-            }
-            Event::DeviceConnected(proto::DeviceConnected {
-                id,
-                name,
-                connected,
-            }) => {
-                if let Some(device) = self.device_mut(id) {
-                    device.info.name = name;
-                    device.info.connected = connected;
-                }
-            }
             Event::PairingRequest(proto::PairingRequest { id, name, code }) => {
                 let session = self.pairing.get_or_insert_default();
                 session.outcome = None;
@@ -282,54 +276,45 @@ impl CrossDeviceState {
             Event::PairingResult(proto::PairingResult { id, accepted }) => {
                 self.finish_pairing(id, accepted);
             }
-            Event::FeatureChanged(proto::FeatureChanged { id, feature, state }) => {
-                if let Some(device) = self.device_mut(id) {
-                    apply_feature_state(&mut device.info, feature, state);
-                }
-            }
-            Event::BatteryChanged(proto::BatteryChanged {
-                id,
-                percent,
-                charging,
-            }) => {
-                if let Some(device) = self.device_mut(id) {
-                    device.info.battery = Some(proto::Battery { percent, charging });
-                }
-            }
-            Event::HotspotChanged(proto::HotspotChanged { id, enabled }) => {
-                if let Some(device) = self.device_mut(id) {
-                    device.hotspot = Some(enabled);
-                }
-            }
             Event::FeatureFailed(proto::FeatureFailed { reason, .. }) => self.error = Some(reason),
-            Event::CallStateChanged(_)
-            | Event::MediaChanged(_)
-            | Event::MessageChanged(_)
-            | Event::CollectionsChanged(_)
-            | Event::CaptureFinished(_)
-            | Event::TransferChanged(_)
-            | Event::AudioRoutesChanged(_)
-            | Event::FocusChanged(_)
-            | Event::LiveActivitiesChanged(_)
-            | Event::WifiReceived(_)
-            | Event::LocalRingChanged(_)
-            | Event::ViewerResized(_)
-            | Event::MonitorTitleChanged(_) => {}
+            _ => {}
         }
     }
 
-    /// Adopt a new list, keeping what only events told us about survivors.
-    fn replace_devices(&mut self, listed: Vec<DeviceInfo>) {
+    fn follow(&mut self, update: Update) {
+        match update {
+            Update::Unchanged => {}
+            Update::Changed(changes) => {
+                self.project();
+                self.read(changes.gained);
+            }
+            Update::Relist => self.send(CrossDeviceCommand::ReadDevices),
+        }
+    }
+
+    /// Ask for what no listing carries of the features in `shared`.
+    fn read(&mut self, shared: Vec<Gained>) {
+        for Gained { link, features } in shared {
+            if features.contains(Feature::Hotspot) {
+                self.send(CrossDeviceCommand::ReadHotspot(link));
+            }
+        }
+    }
+
+    /// Draw `devices` from the roster, keeping the edges chosen here.
+    fn project(&mut self) {
         let previous = std::mem::take(&mut self.devices);
-        self.devices = listed
-            .into_iter()
-            .map(|info| {
-                let known = previous.iter().find(|device| device.info.id == info.id);
-                Device {
-                    hotspot: known.and_then(|device| device.hotspot),
-                    unicursor_edge: known.and_then(|device| device.unicursor_edge),
-                    ..Device::new(info)
-                }
+        self.devices = self
+            .roster
+            .devices()
+            .iter()
+            .map(|status| Device {
+                info: status.info().clone(),
+                hotspot: status.hotspot(),
+                unicursor_edge: previous
+                    .iter()
+                    .find(|device| device.info.id == status.id())
+                    .and_then(|device| device.unicursor_edge),
             })
             .collect();
         if self.selected.is_some_and(|id| self.device(id).is_none()) {
@@ -358,35 +343,11 @@ impl CrossDeviceState {
     }
 }
 
-fn apply_feature_state(info: &mut DeviceInfo, feature: Feature, state: FeatureState) {
-    let (allowed, running) = match state {
-        FeatureState::Disabled => (false, false),
-        FeatureState::Enabled => (true, false),
-        FeatureState::Active => (true, true),
-    };
-    info.features = toggled(info.features, feature, allowed);
-    info.active = toggled(info.active, feature, running);
-}
-
-fn toggled(set: FeatureSet, feature: Feature, present: bool) -> FeatureSet {
-    if present {
-        set.with(feature)
-    } else {
-        set.without(feature)
-    }
-}
-
-fn restrict(set: FeatureSet, allowed: FeatureSet) -> FeatureSet {
-    set.iter()
-        .filter(|feature| allowed.contains(*feature))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crownlink_linux::ipc::proto::{DeviceClass, LinkKind};
-    use tokio::sync::mpsc::unbounded_channel;
+    use crownlink_linux::ipc::proto::{DeviceClass, FeatureSet, FeatureState, LinkKind};
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     const PHONE: DeviceId = DeviceId([1; 32]);
     const TABLET: DeviceId = DeviceId([2; 32]);
@@ -400,7 +361,14 @@ mod tests {
             connected: true,
             link: LinkKind::Lan,
             battery: None,
-            features: FeatureSet::EMPTY.with(Feature::Clipboard),
+            features: [
+                Feature::Battery,
+                Feature::Clipboard,
+                Feature::Hotspot,
+                Feature::Mirror,
+            ]
+            .into_iter()
+            .collect(),
             active: FeatureSet::EMPTY,
         }
     }
@@ -490,12 +458,142 @@ mod tests {
             !phone.features.contains(Feature::Mirror) && !phone.active.contains(Feature::Mirror)
         );
 
+        state.apply(CrossDeviceEvent::Features {
+            id: PHONE,
+            allowed: FeatureSet::EMPTY.with(Feature::Mirror),
+        });
         state.apply(changed(FeatureState::Active));
+        assert!(state.devices[0].info.active.contains(Feature::Mirror));
         state.apply(CrossDeviceEvent::Features {
             id: PHONE,
             allowed: FeatureSet::EMPTY,
         });
         assert!(state.devices[0].info.active.is_empty());
+    }
+
+    fn hotspot_changed(enabled: bool) -> CrossDeviceEvent {
+        CrossDeviceEvent::Daemon(Event::HotspotChanged(proto::HotspotChanged {
+            id: PHONE,
+            enabled,
+        }))
+    }
+
+    fn connection_changed(connected: bool) -> CrossDeviceEvent {
+        CrossDeviceEvent::Daemon(Event::DeviceConnected(proto::DeviceConnected {
+            id: PHONE,
+            name: "Pixel".to_owned(),
+            connected,
+        }))
+    }
+
+    fn sent(receiver: &mut UnboundedReceiver<CrossDeviceCommand>) -> Vec<CrossDeviceCommand> {
+        std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+    }
+
+    #[test]
+    fn a_device_that_reconnects_shows_nothing_from_before_and_is_read_again() {
+        let (sender, mut receiver) = unbounded_channel();
+        let mut state = CrossDeviceState::default();
+        state.attach(sender);
+        state.apply(CrossDeviceEvent::Reread(vec![info(PHONE, "Pixel", true)]));
+        let first = sent(&mut receiver);
+        let [CrossDeviceCommand::ReadHotspot(old)] = first[..] else {
+            panic!("the hotspot is read once: {first:?}");
+        };
+        state.apply(hotspot_changed(true));
+
+        state.apply(connection_changed(false));
+        let phone = &state.devices[0];
+        assert!(phone.info.trusted && !phone.info.connected);
+        assert_eq!(phone.hotspot, None);
+        state.set_hotspot(PHONE, true);
+        assert_eq!(sent(&mut receiver), [], "there is no link to ask over");
+
+        state.apply(connection_changed(true));
+        let again = sent(&mut receiver);
+        let [CrossDeviceCommand::ReadHotspot(new)] = again[..] else {
+            panic!("the new link is read once: {again:?}");
+        };
+        let answer = |link| CrossDeviceEvent::Hotspot {
+            link,
+            enabled: Some(true),
+        };
+        state.apply(answer(old));
+        assert_eq!(state.devices[0].hotspot, None, "a late answer is stale");
+        state.apply(answer(new));
+        assert_eq!(state.devices[0].hotspot, Some(true));
+    }
+
+    #[test]
+    fn an_answer_from_before_a_revocation_is_not_shown_after_a_new_grant() {
+        let (sender, mut receiver) = unbounded_channel();
+        let mut state = CrossDeviceState::default();
+        state.attach(sender);
+        state.apply(CrossDeviceEvent::Daemon(Event::DevicesChanged(
+            proto::DevicesChanged {
+                devices: vec![info(PHONE, "Pixel", true)],
+            },
+        )));
+        let first = sent(&mut receiver);
+        let [CrossDeviceCommand::ReadHotspot(old)] = first[..] else {
+            panic!("the hotspot is read once: {first:?}");
+        };
+        state.set_feature(PHONE, Feature::Hotspot, false);
+        state.set_feature(PHONE, Feature::Hotspot, true);
+        let Some(new) = sent(&mut receiver)
+            .into_iter()
+            .find_map(|command| match command {
+                CrossDeviceCommand::ReadHotspot(link) => Some(link),
+                _ => None,
+            })
+        else {
+            panic!("a new grant is read again");
+        };
+        let answer = |link, enabled| CrossDeviceEvent::Hotspot {
+            link,
+            enabled: Some(enabled),
+        };
+        state.apply(answer(old, true));
+        assert_eq!(state.devices[0].hotspot, None);
+        state.apply(answer(new, false));
+        assert_eq!(state.devices[0].hotspot, Some(false));
+    }
+
+    #[test]
+    fn a_refused_hotspot_switch_goes_back() {
+        let (sender, mut receiver) = unbounded_channel();
+        let mut state = online_with(vec![info(PHONE, "Pixel", true)]);
+        state.attach(sender);
+        state.set_hotspot(PHONE, true);
+        let commands = sent(&mut receiver);
+        let [CrossDeviceCommand::SetHotspot { link, .. }] = commands[..] else {
+            panic!("one switch is one command: {commands:?}");
+        };
+        state.apply(CrossDeviceEvent::Hotspot {
+            link,
+            enabled: Some(false),
+        });
+        assert_eq!(state.devices[0].hotspot, Some(false));
+    }
+
+    #[test]
+    fn an_event_from_before_a_revocation_grants_nothing() {
+        let (sender, mut receiver) = unbounded_channel();
+        let mut state = online_with(vec![info(PHONE, "Pixel", true)]);
+        state.attach(sender);
+        state.set_feature(PHONE, Feature::Mirror, false);
+        let _ = sent(&mut receiver);
+        state.apply(CrossDeviceEvent::Daemon(Event::FeatureChanged(
+            proto::FeatureChanged {
+                id: PHONE,
+                feature: Feature::Mirror,
+                state: FeatureState::Active,
+            },
+        )));
+        let phone = &state.devices[0].info;
+        assert!(!phone.features.contains(Feature::Mirror));
+        assert!(!phone.active.contains(Feature::Mirror));
+        assert_eq!(sent(&mut receiver), [CrossDeviceCommand::ReadDevices]);
     }
 
     #[test]

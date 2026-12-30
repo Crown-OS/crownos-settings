@@ -14,12 +14,13 @@ mod state;
 mod worker;
 
 pub use crownlink_linux::ipc::proto::{
-    Battery, DeviceClass, DeviceId, DeviceInfo, Edge, Feature, FeatureSet, FeatureState, LinkKind,
+    Battery, DeviceClass, DeviceId, DeviceInfo, Edge, Feature, FeatureSet, LinkKind,
 };
 #[allow(unused_imports)]
 pub use state::PairingPrompt;
 pub use state::{CrossDeviceState, Device, Link, PairingInvite, PairingOutcome, PairingSession};
 
+use crownlink_linux::client::LinkId;
 use crownlink_linux::ipc::proto;
 use crownui::prelude::{Cx, Signal};
 
@@ -45,9 +46,13 @@ pub enum CrossDeviceCommand {
         enabled: bool,
     },
     SetHotspot {
-        id: DeviceId,
+        link: LinkId,
         enabled: bool,
     },
+    /// Read the hotspot, which no listing carries.
+    ReadHotspot(LinkId),
+    /// Read the device list, because an event of it was lost.
+    ReadDevices,
     SetUnicursorEdge {
         id: DeviceId,
         edge: Edge,
@@ -59,6 +64,8 @@ pub enum CrossDeviceCommand {
 pub enum CrossDeviceEvent {
     /// Connected and subscribed; the device list follows.
     Online,
+    /// The device list, read again in case events were lost.
+    Reread(Vec<DeviceInfo>),
     /// The daemon cannot be reached. Retries are already scheduled.
     Offline,
     /// A pushed daemon event, or a reply shaped like one.
@@ -67,6 +74,11 @@ pub enum CrossDeviceEvent {
     Features {
         id: DeviceId,
         allowed: FeatureSet,
+    },
+    /// Whether a device's hotspot is on, as it last said.
+    Hotspot {
+        link: LinkId,
+        enabled: Option<bool>,
     },
     PairingInvite(PairingInvite),
     /// The wall clock, once a second while an invitation is counting down.

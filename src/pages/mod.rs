@@ -141,9 +141,9 @@ pub fn plugins_ordinal() -> usize {
         .unwrap_or(DEFAULT_PAGE)
 }
 
-/// The ordinal of the page a deep link names, ignoring any sub-path after the slug.
+/// Keep the original microphone link as an alias for the Sound page.
 pub fn ordinal_of(link: &str) -> Option<usize> {
-    let slug = link.split('/').next()?;
+    let slug = if link == "sound/input" { "sound" } else { link };
     all_pages().position(|page| page.slug == slug)
 }
 
@@ -181,6 +181,24 @@ fn page(desc: &'static PageDescriptor, cards: impl ViewSeq + 'static) -> AnyView
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_destinations_resolve_without_discarding_unknown_paths() {
+        for slug in [
+            "sound",
+            "network",
+            "display",
+            "battery",
+            "bluetooth",
+            "updates",
+        ] {
+            assert!(ordinal_of(slug).is_some(), "{slug}");
+        }
+        assert_eq!(ordinal_of("sound/input"), ordinal_of("sound"));
+        for invalid in ["date-time", "sound/other", "network/", "sound/input/extra"] {
+            assert_eq!(ordinal_of(invalid), None);
+        }
+    }
 
     #[test]
     fn exactly_one_registered_page_hosts_the_picker() {

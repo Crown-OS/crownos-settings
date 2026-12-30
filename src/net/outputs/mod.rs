@@ -43,6 +43,7 @@ mod worker;
 
 use std::time::Duration;
 
+use crownos_actions_core::display::GetBrightness;
 use crownui::prelude::{Cx, Signal};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -341,15 +342,32 @@ impl OutputState {
         configured.or_else(reported).or_else(top_left)
     }
 
+    pub fn brightness(&self, output: &str) -> Option<Brightness> {
+        if self.unavailable.is_some() {
+            return None;
+        }
+        GetBrightness { output }
+            .select(&self.monitors, |monitor| &monitor.name)?
+            .brightness
+    }
+
     pub fn set_brightness(&mut self, name: &str, level: f32) {
-        if let Some(brightness) = self
+        if !level.is_finite() || self.unavailable.is_some() || name.is_empty() {
+            return;
+        }
+        let Some(brightness) = self
             .monitors
             .iter_mut()
             .find(|monitor| monitor.name == name)
             .and_then(|monitor| monitor.brightness.as_mut())
-        {
-            brightness.level = level;
+        else {
+            return;
+        };
+        if brightness.control == BrightnessControl::Fixed {
+            return;
         }
+        let level = level.clamp(0.0, 1.0);
+        brightness.level = level;
         self.send(OutputCommand::SetBrightness {
             name: name.to_owned(),
             level,
@@ -925,6 +943,26 @@ mod tests {
             unserved.primary(None).map(|monitor| monitor.name.as_str()),
             Some("DP-2")
         );
+    }
+
+    #[test]
+    fn brightness_requests_do_not_follow_a_removed_display() {
+        let mut state = loaded(vec![Monitor {
+            brightness: Some(Brightness {
+                control: BrightnessControl::Fixed,
+                level: 0.7,
+            }),
+            ..monitor("DP-1", (0, 0))
+        }]);
+        let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        state.attach(commands);
+        state.set_brightness("DP-2", 0.2);
+        state.set_brightness("DP-1", 0.2);
+        assert_eq!(state.brightness("DP-1").map(|value| value.level), Some(0.7));
+        assert_eq!(state.brightness("DP-2"), None);
+        state.unavailable = Some("offline".into());
+        assert_eq!(state.brightness("DP-1"), None);
+        assert!(requests.try_recv().is_err());
     }
 
     #[test]

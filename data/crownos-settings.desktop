@@ -8,4 +8,17 @@ Icon=preferences-system
 Terminal=false
 StartupWMClass=crownsettings
 Categories=Settings;DesktopSettings;
-Keywords=settings;preferences;configuration;wifi;network;appearance;wallpaper;lock;sound;
+Keywords=preferences;configuration;wifi;network;appearance;wallpaper;lock;sound;
+Actions=OpenSound;OpenDisplay;OpenNetwork;
+
+[Desktop Action OpenSound]
+Name=Sound Settings
+Exec=crownsettings sound
+
+[Desktop Action OpenDisplay]
+Name=Display Settings
+Exec=crownsettings display
+
+[Desktop Action OpenNetwork]
+Name=Network Settings
+Exec=crownsettings network

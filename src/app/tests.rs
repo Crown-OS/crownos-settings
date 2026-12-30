@@ -5,11 +5,16 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crownos_audio::{AudioCommand, CommandReceiver, command_channel};
 use crowntest::{Role, TestApp, role, text};
 use crownui::prelude::{Cx, component};
+use futures_util::FutureExt;
 
-use super::fixtures::{populate, show_low_battery, show_restart_required, show_rolled_back};
+use super::fixtures::{
+    populate, sample_mixer, show_low_battery, show_restart_required, show_rolled_back,
+};
 use super::root::shell;
+use crate::net::mixer::{self, MixerProblem, MixerSnapshot, MixerState};
 use crate::net::outputs::{Confirmation, InfoState, Mode, Monitor, Transform};
 use crate::net::updates::{ApplyStep, DownloadStatus, InProgress};
 use crate::pages;
@@ -289,6 +294,203 @@ fn the_voice_status_names_the_backend_or_stays_calm_without_one() {
     app.settle();
     assert!(app.exists(text("Not installed")));
     assert!(!app.exists(role(Role::Dialog)));
+}
+
+/// The Sound page over the sample machine, with the commands that it sends.
+struct SoundPage {
+    app: TestApp,
+    store: Store,
+    commands: CommandReceiver,
+}
+
+impl SoundPage {
+    fn open() -> Self {
+        let (sender, commands) = command_channel();
+        let opened = Rc::new(Cell::new(None));
+        let store = opened.clone();
+        let mut app = TestApp::with_size(
+            component(move |cx| {
+                let store = Store::defaults(cx);
+                store.mixer.set(cx, MixerState::sending_to(sender.clone()));
+                populate(cx, store);
+                opened.set(Some(store));
+                shell(cx, store, ordinal_of("Sound"))
+            }),
+            WIDTH,
+            HEIGHT,
+        );
+        app.settle();
+        let Some(store) = store.get() else {
+            panic!("the page did not open");
+        };
+        Self {
+            app,
+            store,
+            commands,
+        }
+    }
+
+    fn sent(&mut self) -> Vec<AudioCommand> {
+        self.commands
+            .next_batch()
+            .now_or_never()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// The mixer publishes `change` of what it published before.
+    fn publish(&mut self, change: impl FnOnce(&mut MixerSnapshot)) {
+        let mut snapshot = sample_mixer();
+        change(&mut snapshot);
+        mixer::show(self.app.ui().cx(), self.store.mixer, snapshot);
+        self.app.settle();
+    }
+
+    fn is_disabled(&mut self, control: Role, name: &str) -> bool {
+        self.app.find(role(control).name(name)).states.disabled
+    }
+
+    fn is_muted(&mut self, name: &str) -> bool {
+        self.app.find(role(Role::Switch).name(name)).states.checked == Some(true)
+    }
+}
+
+#[test]
+fn the_sound_page_shows_the_mixer_and_changes_nothing_by_itself() {
+    let mut page = SoundPage::open();
+    for name in ["Output volume", "Input volume"] {
+        assert!(page.app.exists(role(Role::Slider).name(name)), "{name}");
+    }
+    page.publish(|snapshot| {
+        snapshot.output.percent = 12.0;
+        snapshot.input.muted = true;
+        snapshot.output.selected = Some(1);
+    });
+    assert!(page.is_muted("Mute input"));
+    assert_eq!(page.sent(), []);
+}
+
+/// The bar can boost an output above the end of this page's slider.
+#[test]
+fn a_boosted_level_is_not_turned_down_by_opening_the_page() {
+    let mut page = SoundPage::open();
+    page.publish(|snapshot| snapshot.output.percent = 140.0);
+    assert_eq!(page.sent(), []);
+}
+
+#[test]
+fn muting_the_input_reaches_the_selected_microphone() {
+    let mut page = SoundPage::open();
+    page.app.click(role(Role::Switch).name("Mute input"));
+    page.app.settle();
+    assert_eq!(
+        page.sent(),
+        [AudioCommand::SetDeviceMuted {
+            name: "alsa_input.pci-analog".to_owned(),
+            muted: true,
+        }]
+    );
+    assert!(page.is_disabled(Role::Slider, "Input volume"));
+    assert!(!page.is_disabled(Role::Slider, "Output volume"));
+}
+
+#[test]
+fn a_sound_device_is_chosen_by_its_node_name() {
+    let mut page = SoundPage::open();
+    page.app.click(role(Role::ComboBox).name("Output device"));
+    page.app.settle();
+    page.app
+        .click(role(Role::ListItem).name("Bluetooth Headphones"));
+    page.app.settle();
+    assert_eq!(
+        page.sent(),
+        [AudioCommand::SetDefaultOutput(
+            "bluez_output.headphones".to_owned()
+        )]
+    );
+}
+
+/// The mixer took the change, and then reports the same state as before it.
+#[test]
+fn a_change_without_effect_goes_back_although_the_mixer_never_moved() {
+    let mut page = SoundPage::open();
+    page.app.click(role(Role::Switch).name("Mute output"));
+    page.app.settle();
+    assert!(page.is_muted("Mute output"));
+    page.publish(|_| ());
+    assert!(!page.is_muted("Mute output"));
+    assert_eq!(page.sent().len(), 1, "going back sends nothing");
+}
+
+#[test]
+fn a_change_that_the_mixer_does_not_take_goes_back() {
+    let mut page = SoundPage::open();
+    page.commands = command_channel().1;
+    page.app.click(role(Role::Switch).name("Mute output"));
+    page.app.settle();
+    assert!(!page.is_muted("Mute output"));
+    assert!(
+        page.app
+            .semantics_snapshot()
+            .contains("sound service is not running")
+    );
+}
+
+/// Headphones take over while the user drags the level of the speakers. The
+/// rest of the drag must not reach the headphones.
+#[test]
+fn a_drag_does_not_move_on_to_the_next_device() {
+    let mut page = SoundPage::open();
+    let slider = page
+        .app
+        .find(role(Role::Slider).name("Output volume"))
+        .bounds;
+    let y = slider.center().y;
+    page.app.pointer_down(slider.center().x, y);
+    page.app.pointer_move(slider.center().x + 40.0, y);
+    let sent = page.sent();
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [AudioCommand::SetDeviceVolume { name, .. }] if name == "alsa_output.pci-analog"
+        ),
+        "{sent:?}"
+    );
+
+    page.publish(|snapshot| {
+        snapshot.output.selected = Some(1);
+        snapshot.output.percent = 10.0;
+    });
+    page.app.pointer_move(slider.center().x + 90.0, y);
+    page.app.pointer_up(slider.center().x + 90.0, y);
+    page.app.settle();
+    assert_eq!(page.sent(), []);
+}
+
+#[test]
+fn a_lost_sound_server_disables_the_controls_and_sends_nothing() {
+    let mut page = SoundPage::open();
+    page.publish(|snapshot| {
+        *snapshot = MixerSnapshot {
+            problem: Some(MixerProblem::NoServer),
+            ..MixerSnapshot::default()
+        };
+    });
+    for (control, name) in [
+        (Role::Slider, "Output volume"),
+        (Role::Switch, "Mute output"),
+        (Role::ComboBox, "Output device"),
+        (Role::Slider, "Input volume"),
+        (Role::Switch, "Mute input"),
+        (Role::ComboBox, "Input device"),
+    ] {
+        assert!(page.is_disabled(control, name), "{name}");
+    }
+    assert_eq!(page.sent(), []);
+
+    page.publish(|_| ());
+    assert!(!page.is_disabled(Role::Slider, "Output volume"));
+    assert_eq!(page.sent(), []);
 }
 
 #[test]

@@ -34,7 +34,8 @@
 //! Not every fact needs that much machinery, mind: [`audio`] is a list of
 //! microphones that CrownUI's audio crate already watches and nothing ever
 //! commands, so it is a channel mirrored into a signal rather than a worker.
-//! Its module docs say why.
+//! Its module docs say why. [`mixer`] follows the same way, and its commands go
+//! straight to the mixer that crownbar uses too.
 
 pub mod android;
 pub mod audio;
@@ -43,6 +44,7 @@ pub mod default_apps;
 pub mod gaming;
 pub mod inference;
 pub mod memory;
+pub mod mixer;
 pub mod outputs;
 pub mod plugins;
 pub mod power;

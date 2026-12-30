@@ -1,6 +1,7 @@
 //! `crownos_output_brightness_v1`: each output's brightness control and
 //! perceptual level, which the compositor owns.
 
+use crownos_actions_core::display::{protocol_level, slider_level};
 use crownos_protocols::output_brightness::v1::client::{
     crownos_output_brightness_manager_v1::CrownosOutputBrightnessManagerV1,
     crownos_output_brightness_v1::{self, Control, CrownosOutputBrightnessV1},
@@ -9,8 +10,6 @@ use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, protocol::wl_outp
 
 use super::monitor::{Brightness, BrightnessControl};
 use super::protocol::State;
-
-const FULL_LEVEL: f32 = 10_000.0;
 
 pub struct BrightnessTracker {
     proxy: CrownosOutputBrightnessV1,
@@ -35,7 +34,7 @@ impl BrightnessTracker {
     pub fn brightness(&self) -> Option<Brightness> {
         Some(Brightness {
             control: self.control?,
-            level: self.level? as f32 / FULL_LEVEL,
+            level: slider_level(self.level?),
         })
     }
 
@@ -44,8 +43,7 @@ impl BrightnessTracker {
             .control
             .is_some_and(|control| control != BrightnessControl::Fixed)
         {
-            self.proxy
-                .set_level((level.clamp(0.0, 1.0) * FULL_LEVEL).round() as u32);
+            self.proxy.set_level(protocol_level(level));
         }
     }
 

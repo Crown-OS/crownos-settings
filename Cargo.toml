@@ -4,11 +4,17 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+crownos-actions-client = { path = "../crownos-actions/crates/client" }
+crownos-actions-core = { path = "../crownos-actions/crates/core" }
+crownos-actions-provider = { path = "../crownos-actions/crates/provider" }
 anyhow = "1"
 # Only to list microphones for the Input page — no stream is ever opened here.
 # CrownUI's audio crate names them by PipeWire node name, which is what
 # crowndictator opens through the same crate. See `src/net/audio.rs`.
 audio = { path = "../crownui/audio" }
+# The mixer behind the bar's Sound panel, for the Sound page: devices, volume,
+# mute and defaults over PipeWire.
+crownos-audio = { path = "../crownbar/crates/audio" }
 # The schema and its typed keys. The same checkout CrownUI's `crownconfig`
 # builds against, so a section read here is the type the kit's theme reads.
 crownos-config = { path = "../crownos-config", default-features = false }
@@ -134,6 +140,11 @@ crownos-config = { path = "../crownos-config" }
 
 [patch."https://github.com/crown-os/crownos-ipc"]
 crownos-ipc = { path = "../crownos-ipc" }
+
+# The copy that crownos-audio needs: the published crate loses the connection
+# when a node reports its error state.
+[patch.crates-io]
+pipewire-native = { path = "../vendor/pipewire-native-0.1.4" }
 
 [profile.dev]
 # See https://doc.rust-lang.org/cargo/reference/profiles.html#split-debuginfo
