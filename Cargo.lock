@@ -860,6 +860,7 @@ dependencies = [
 name = "crownos-audio"
 version = "0.1.0"
 dependencies = [
+ "crownos-actions-core",
  "log",
  "pipewire-native",
  "pipewire-native-spa",
