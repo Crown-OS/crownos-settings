@@ -1,11 +1,11 @@
-//! Theme, glass effects and wallpaper.
+//! Theme, glass effects, motion and wallpaper.
 
 mod gallery;
 
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crownos_config::schema::{AccentColor, Appearance, appearance};
+use crownos_config::schema::{AccentColor, AnimationProfile, Appearance, appearance};
 use crownui::kit::{
     ButtonOptions, ButtonSize, ButtonVariant, SliderOptions, StatusOptions, Tone, button, icons,
     status,
@@ -16,8 +16,8 @@ use crownui::prelude::{
 
 use crate::controls::{Options, choice, fraction_slider, stepped_slider, switch};
 use crate::layout::{
-    INLINE_GAP, optional, setting_row, setting_row_content, settings_card, settings_divider,
-    value_text, when,
+    INLINE_GAP, optional, setting_row, setting_row_content, setting_row_desc, settings_card,
+    settings_divider, value_text, when,
 };
 use crate::net::wallpaper::WallpaperState;
 use crate::pages::{PageDescriptor, page};
@@ -37,11 +37,26 @@ static ACCENTS: Options<AccentColor> = Options::new(&[
     ("Pink", AccentColor::Pink),
 ]);
 
+static ANIMATIONS: Options<AnimationProfile> = Options::new(&[
+    ("Off", AnimationProfile::None),
+    ("Snappy", AnimationProfile::Snappy),
+    ("Standard", AnimationProfile::Standard),
+    ("Smooth", AnimationProfile::Smooth),
+]);
+
 pub const PAGE: PageDescriptor = PageDescriptor {
     title: "Appearance",
     slug: "appearance",
     icon: icons::PALETTE,
-    keywords: &["blur", "transparency", "frost", "glass", "wallpaper"],
+    keywords: &[
+        "blur",
+        "transparency",
+        "frost",
+        "glass",
+        "wallpaper",
+        "animations",
+        "motion",
+    ],
     build,
 };
 
@@ -50,11 +65,14 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
         &PAGE,
         (
             settings_card((
-                setting_row("Dark mode", switch(cx, store, appearance::DarkMode)),
+                setting_row(
+                    "Dark mode",
+                    switch(cx, store, appearance::DarkMode).label("Dark mode"),
+                ),
                 settings_divider(),
                 setting_row(
                     "Accent color",
-                    choice(cx, store, appearance::Accent, &ACCENTS),
+                    choice(cx, store, appearance::Accent, &ACCENTS).label("Accent color"),
                 ),
                 settings_divider(),
                 setting_row("Blur", blur_slider(cx, store)),
@@ -72,9 +90,26 @@ fn build(cx: &mut Cx, store: Store) -> AnyView {
                         .disabled(bind(move |runtime| !store.get(runtime, appearance::Blur))),
                 ),
             )),
+            settings_card(setting_row_desc(
+                "Animations",
+                bind(move |runtime| {
+                    animation_effect(store.get(runtime, appearance::Animations)).to_owned()
+                }),
+                choice(cx, store, appearance::Animations, &ANIMATIONS).label("Animations"),
+            )),
             wallpaper_card(store),
         ),
     )
+}
+
+/// What an animation profile does, in the words of the row that picks it.
+fn animation_effect(profile: AnimationProfile) -> &'static str {
+    match profile {
+        AnimationProfile::None => "Changes appear at once, with no movement",
+        AnimationProfile::Snappy => "Quicker movement",
+        AnimationProfile::Standard => "The usual speed",
+        AnimationProfile::Smooth => "Slower, softer movement",
+    }
 }
 
 fn blur_slider(cx: &mut Cx, store: Store) -> impl View + use<> {
@@ -182,7 +217,58 @@ fn error_row(wallpaper: Signal<WallpaperState>, message: String) -> impl View {
 
 #[cfg(test)]
 mod tests {
+    use crowntest::{Role, TestApp, role, text};
+    use crownui::prelude::component;
+
     use super::*;
+
+    /// The page over a store that holds `appearance`. Nothing is picked in it: a pick is saved
+    /// to the settings folder.
+    fn page_showing(appearance: Appearance) -> TestApp {
+        let mut app = TestApp::with_size(
+            component(move |cx| {
+                let store = Store::defaults(cx);
+                store.seed(cx, appearance);
+                build(cx, store)
+            }),
+            760.0,
+            900.0,
+        );
+        app.settle();
+        app
+    }
+
+    #[test]
+    fn the_animations_row_shows_the_stored_profile_and_offers_all_four() {
+        for (label, profile) in [
+            ("Off", AnimationProfile::None),
+            ("Snappy", AnimationProfile::Snappy),
+            ("Standard", AnimationProfile::Standard),
+            ("Smooth", AnimationProfile::Smooth),
+        ] {
+            let mut app = page_showing(Appearance {
+                animations: profile,
+                ..Appearance::default()
+            });
+            let picker = || role(Role::ComboBox).name("Animations");
+            assert_eq!(app.find(picker()).value.as_deref(), Some(label));
+            assert!(app.exists(text(animation_effect(profile))));
+            app.click(picker());
+            for offered in ["Off", "Snappy", "Standard", "Smooth"] {
+                assert!(app.exists(role(Role::ListItem).name(offered)), "{offered}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_control_of_the_theme_card_has_a_name() {
+        let mut app = page_showing(Appearance::default());
+        assert!(app.exists(role(Role::Switch).name("Dark mode")));
+        assert!(app.exists(role(Role::ComboBox).name("Accent color")));
+        for slider in ["Blur", "Transparency", "Frost"] {
+            assert!(app.exists(role(Role::Slider).name(slider)), "{slider}");
+        }
+    }
 
     #[test]
     fn labels_name_the_image_not_the_directory() {

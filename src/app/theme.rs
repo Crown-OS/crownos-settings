@@ -2,7 +2,7 @@ use crownconfig::{
     SectionWatch, ThemeOverrides, ThemeSettings, load_theme_overrides, watch_section,
 };
 use crownos_config::schema::{Appearance, appearance};
-use crownui::kit::{Theme, WindowRadius, provide_theme, provide_window_radius};
+use crownui::kit::{Theme, WindowRadius, motion_policy, provide_theme, provide_window_radius};
 use crownui::prelude::{Cx, Signal};
 
 use crate::state::Store;
@@ -29,6 +29,13 @@ pub fn provide_app_theme(cx: &mut Cx, store: Store) -> Signal<Theme> {
     };
     let first = cx.untrack(|runtime| Theme::from_settings(&settings(runtime)));
     let theme = provide_theme(cx, first);
+    let motion = cx.motion_policy();
+    cx.effect(move |runtime| {
+        let next = motion_policy(store.get(runtime, appearance::Animations));
+        if motion.with_untracked(runtime, |value| *value != next) {
+            motion.set(runtime, next);
+        }
+    });
     cx.effect(move |runtime| {
         let next = Theme::from_settings(&settings(runtime));
         if theme.with_untracked(runtime, |current| *current != next) {
@@ -67,4 +74,41 @@ fn follow_overrides(
         overrides.set(cx, value);
         follow_overrides(cx, overrides, watch);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{app::root::shell, pages};
+    use crowntest::{Role, TestApp, role};
+    use crownui::prelude::{MotionPolicy, component};
+
+    #[test]
+    fn appearance_changes_the_open_window_before_the_config_write() -> anyhow::Result<()> {
+        let page = pages::ordinal_of("appearance")
+            .ok_or_else(|| anyhow::anyhow!("missing Appearance page"))?;
+        let mut app = TestApp::with_size(
+            component(move |cx| {
+                let store = Store::defaults(cx);
+                provide_app_theme(cx, store);
+                shell(cx, store, page)
+            }),
+            1040.0,
+            900.0,
+        );
+        app.settle();
+        let policy = app.ui().cx().motion_policy();
+        for (label, expected) in [
+            ("Off", MotionPolicy::None),
+            ("Smooth", MotionPolicy::Smooth),
+            ("Snappy", MotionPolicy::Snappy),
+            ("Standard", MotionPolicy::Standard),
+        ] {
+            app.click(role(Role::ComboBox).name("Animations"));
+            app.click(role(Role::ListItem).name(label));
+            assert_eq!(policy.get(app.ui().cx()), expected);
+            app.settle();
+        }
+        Ok(())
+    }
 }
